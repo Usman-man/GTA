@@ -163,7 +163,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+renderer.toneMappingExposure = 1.0; // меньше вымывания контраста на дальних объектах
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.25, 900);
@@ -274,8 +274,8 @@ class Particles {
 }
 const sparks = new Particles(500, true);
 const fire = new Particles(400, true);
-const smoke = new Particles(700, false);
-const dust = new Particles(500, false);
+const smoke = new Particles(420, false); // компактный пул: меньше серой дымки и работы CPU
+const dust = new Particles(340, false);
 
 // ============================================================ звук (синтез, без файлов)
 const AU = { ctx: null, master: null, noise: null, engine: null, horn: null, vol: 0.6, muted: false };
@@ -835,7 +835,7 @@ for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffd9a0, 0, 32, 2)
 const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
   uniforms: {
-    uTop: { value: new THREE.Color(0x4a86d8) }, uHor: { value: new THREE.Color(0xb7d3ee) },
+    uTop: { value: new THREE.Color(0x3977c5) }, uHor: { value: new THREE.Color(0x79a9d6) },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(0xffe2a8) }, uNight: { value: 0 }
   },
   vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
@@ -844,7 +844,9 @@ const skyMat = new THREE.ShaderMaterial({
     void main(){
       vec3 d = normalize(vDir);
       float h = clamp(d.y, 0.0, 1.0);
-      vec3 col = mix(uHor, uTop, pow(h, 0.5));
+      // Более короткий и насыщенный переход у горизонта не имитирует дымку.
+    float skyT = smoothstep(0.0, 0.58, h);
+    vec3 col = mix(uHor, uTop, skyT);
       float sd = max(dot(d, uSunDir), 0.0);
       col += uSunCol * (pow(sd, 900.0) * 3.0 + pow(sd, 10.0) * 0.18);
       float st = step(0.9987, fract(sin(dot(floor(d * 220.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453));
@@ -857,8 +859,8 @@ const skyMat = new THREE.ShaderMaterial({
 const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 32, 16), skyMat);
 sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
 
-const hemi = new THREE.HemisphereLight(0xbfd8ff, 0x6b6256, 1.0); scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff0d6, 3.0);
+const hemi = new THREE.HemisphereLight(0xb8d2f0, 0x62584d, 0.82); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff0d6, 2.7);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -64, right: 64, top: 64, bottom: -64, near: 1, far: 360 });
 sun.shadow.camera.updateProjectionMatrix();
@@ -867,8 +869,8 @@ scene.add(sun); scene.add(sun.target);
 
 const ENV = { hour: 10, speed: 1, night: 0, day: 1, sx: 0, sy: 1, sz: 0 };
 const cTop = new THREE.Color(), cHor = new THREE.Color();
-const C_DAY_TOP = new THREE.Color(0x3f7fd6), C_DAY_HOR = new THREE.Color(0xb9d4ee);
-const C_DUSK_TOP = new THREE.Color(0x35508a), C_DUSK_HOR = new THREE.Color(0xff9a5a);
+const C_DAY_TOP = new THREE.Color(0x326fbd), C_DAY_HOR = new THREE.Color(0x78a7d4);
+const C_DUSK_TOP = new THREE.Color(0x293f70), C_DUSK_HOR = new THREE.Color(0xd77b50);
 const C_NIGHT_TOP = new THREE.Color(0x02040c), C_NIGHT_HOR = new THREE.Color(0x0e1626);
 function updateEnvironment(dt, fx, fz) {
   ENV.hour = (ENV.hour + dt * ENV.speed / 30) % 24;       // 1 игровой час = 30 сек при speed=1
@@ -883,13 +885,14 @@ function updateEnvironment(dt, fx, fz) {
   skyMat.uniforms.uTop.value.copy(cTop); skyMat.uniforms.uHor.value.copy(cHor);
   skyMat.uniforms.uSunDir.value.set(sx, sy, sz); skyMat.uniforms.uNight.value = night;
   skyMat.uniforms.uSunCol.value.setRGB(1, 0.8 - twi * 0.25, 0.55 - twi * 0.3);
-  // Туман отключён намеренно: не добавляем атмосферную дымку на дальнем плане.
+  // Стандартный туман Three.js и дымка на дальнем плане выключены.
+  if (scene.fog !== null) scene.fog = null;
   hemi.color.setRGB(lerp(0.12, 0.75, day), lerp(0.16, 0.85, day), lerp(0.3, 1.0, day));
   hemi.groundColor.setRGB(lerp(0.03, 0.4, day), lerp(0.03, 0.35, day), lerp(0.04, 0.3, day));
-  hemi.intensity = lerp(0.35, 1.0, day);
+  hemi.intensity = lerp(0.30, 0.82, day);
   const sunUp = sy > 0;
   const k = sunUp ? smooth(0.0, 0.25, sy) : smooth(0.0, 0.25, -sy);
-  sun.intensity = sunUp ? 3.3 * k : 0.55 * k;
+  sun.intensity = sunUp ? 2.7 * k : 0.42 * k;
   if (sunUp) sun.color.setRGB(1, lerp(0.62, 0.95, smooth(0, 0.5, sy)), lerp(0.4, 0.85, smooth(0, 0.5, sy)));
   else sun.color.setRGB(0.55, 0.65, 1.0);
   const dir = sunUp ? [sx, sy, sz] : [-sx, -sy, -sz];
@@ -1061,7 +1064,8 @@ function fxSmoke(x, y, z, amount, dark = 0.25) {
   smoke.emit(x + rand(-0.3, 0.3), y, z + rand(-0.3, 0.3), rand(-0.3, 0.3), rand(0.8, 1.8) * amount, rand(-0.3, 0.3), rand(1.2, 2.2), 0.3, 1.6, dark, dark, dark, 0.55, -0.3, 0.5);
 }
 function fxTireSmoke(x, z) {
-  smoke.emit(x, 0.15, z, rand(-0.5, 0.5), rand(0.2, 0.7), rand(-0.5, 0.5), rand(0.6, 1.1), 0.35, 1.5, 0.8, 0.8, 0.8, 0.28, 0, 0.8);
+  // Небольшой локальный след шин вместо плотного белого облака.
+  smoke.emit(x, 0.12, z, rand(-0.25, 0.25), rand(0.18, 0.42), rand(-0.25, 0.25), rand(0.38, 0.65), 0.22, 0.82, 0.62, 0.65, 0.68, 0.13, 0, 1.35);
 }
 
 const cam = { x: 0, y: 2, z: 0 };   // текущее положение камеры (для эффектов)
@@ -2413,9 +2417,15 @@ function stepVehicle(v, dt) {
   const lat2 = latv * Math.exp(-grip * dt);
   v.vx = sh * fwdv + -ch * lat2; v.vz = ch * fwdv + sh * lat2;
   v.speed = fwdv;
-  if (Math.abs(latv) > 3 || (v.hand > 0 && sp > 6)) {
+  const isDrifting = Math.abs(latv) > 5.2 || (v.hand > 0.75 && sp > 8);
+  const nearCamera = (v.x - cam.x) ** 2 + (v.z - cam.z) ** 2 < 100 * 100;
+  if (isDrifting && nearCamera) {
     v.smokeT -= dt;
-    if (v.smokeT <= 0) { v.smokeT = 0.04; fxTireSmoke(v.x - sh * v.L * 0.3 + -ch * 0.8, v.z - ch * v.L * 0.3 + sh * 0.8); fxTireSmoke(v.x - sh * v.L * 0.3 + ch * 0.8, v.z - ch * v.L * 0.3 - sh * 0.8); }
+    if (v.smokeT <= 0) {
+      v.smokeT = 0.11;
+      fxTireSmoke(v.x - sh * v.L * 0.3 - ch * 0.8, v.z - ch * v.L * 0.3 + sh * 0.8);
+      fxTireSmoke(v.x - sh * v.L * 0.3 + ch * 0.8, v.z - ch * v.L * 0.3 - sh * 0.8);
+    }
   }
   v.x += v.vx * dt; v.z += v.vz * dt;
 
@@ -2455,8 +2465,9 @@ function stepVehicle(v, dt) {
   // повреждения: дым и огонь
   if (v.hp < 45 || v.dead) {
     v.smokeT -= dt * 0.5;
-    if (Math.random() < dt * (v.dead ? 22 : 10)) {
-      fxSmoke(v.x + sh * v.L * 0.35, v.y + 0.9, v.z + ch * v.L * 0.35, v.dead ? 1.6 : 1, v.dead ? 0.1 : 0.3);
+    const smokeNear = (v.x - cam.x) ** 2 + (v.z - cam.z) ** 2 < 150 * 150;
+    if (smokeNear && Math.random() < dt * (v.dead ? 12 : 4)) {
+      fxSmoke(v.x + sh * v.L * 0.35, v.y + 0.9, v.z + ch * v.L * 0.35, v.dead ? 1.35 : 0.8, v.dead ? 0.1 : 0.3);
       if (v.hp < 20 && !v.dead || v.dead) fire.emit(v.x + sh * v.L * 0.3 + rand(-0.3, 0.3), v.y + 0.7, v.z + ch * v.L * 0.3 + rand(-0.3, 0.3), rand(-0.3, 0.3), rand(1, 2.5), rand(-0.3, 0.3), rand(0.3, 0.6), 0.5, 0.1, 1, 0.5, 0.1, 0.8, 0, 0.5);
     }
   }
