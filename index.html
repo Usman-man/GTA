@@ -111,11 +111,11 @@
 
 <div id="overlay"><div id="card">
   <h1>Усман Сити</h1>
-  <p>Открытый город: пешком, на машине, с оружием. Загрузка...</p>
+  <p>Открытый город: порт, районы, транспорт и первая сюжетная миссия.</p>
   <table id="help" style="display:none">
     <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>ходьба (в машине: газ, тормоз, руль)</td></tr>
     <tr><td><kbd>Мышь</kbd></td><td>камера</td></tr>
-    <tr><td><kbd>Shift</kbd> / <kbd>Пробел</kbd></td><td>бег / прыжок (в машине: ручник)</td></tr>
+    <tr><td><kbd>Shift</kbd> / <kbd>Пробел</kbd></td><td>бег / один прыжок на нажатие (в машине: ручник)</td></tr>
     <tr><td><kbd>ПКМ</kbd> / <kbd>ЛКМ</kbd></td><td>прицелиться / стрелять</td></tr>
     <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>колесо</kbd></td><td>пистолет / автомат / дробовик</td></tr>
     <tr><td><kbd>R</kbd></td><td>перезарядка</td></tr>
@@ -168,7 +168,7 @@ renderer.toneMappingExposure = 1.1;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.25, 900);
 scene.add(camera);
-scene.fog = new THREE.Fog(0x9fbbd4, 70, 330);
+scene.fog = null; // чистая видимость: город и порт не затягиваются туманом
 let camFov = 70;
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
@@ -472,7 +472,9 @@ function castRay(ox, oy, oz, dx, dy, dz, maxT, skipVeh) {
 // ============================================================ материалы и текстуры города
 const PALETTES = [
   { wall: '#cfc8bb', frame: '#5f5b54' }, { wall: '#aeb9c4', frame: '#3d4652' }, { wall: '#c9a68c', frame: '#4b3a2f' },
-  { wall: '#939fab', frame: '#2c333b' }, { wall: '#d8d3c6', frame: '#6a665c' }, { wall: '#9fae9f', frame: '#364036' }
+  { wall: '#939fab', frame: '#2c333b' }, { wall: '#d8d3c6', frame: '#6a665c' }, { wall: '#9fae9f', frame: '#364036' },
+  { wall: '#d9c7aa', frame: '#67513d' }, { wall: '#8797a0', frame: '#34434b' }, { wall: '#b7a5a0', frame: '#59454a' },
+  { wall: '#c5c9b9', frame: '#4d5848' }, { wall: '#a9a2c2', frame: '#48405d' }, { wall: '#d5d0ca', frame: '#5a5a60' }
 ];
 const ROOF_U = 60 / 512, ROOF_V = 1 - 4 / 512, TILE = 24;
 function makeFacade(p) {
@@ -491,7 +493,21 @@ function makeFacade(p) {
     g.fillStyle = 'rgba(255,255,255,.16)'; g.beginPath(); g.moveTo(x, y + 26); g.lineTo(x + 26, y); g.lineTo(x + 40, y); g.lineTo(x, y + 40); g.fill();
     g.fillStyle = p.frame; g.fillRect(x + 19, y, 2, 40);
     g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x - 4, y + 44, 48, 4);   // подоконник
-    if (Math.random() < 0.24) {
+    // Не все окна одинаковые: часть закрыта жалюзи, часть имеет балконные ограждения.
+    if (rng() < 0.22) {
+      g.fillStyle = 'rgba(205,211,216,.55)';
+      for (let yy = y + 7; yy < y + 34; yy += 5) g.fillRect(x + 3, yy, 34, 1.2);
+    }
+    if (rng() < 0.16) {
+      g.fillStyle = 'rgba(25,31,38,.95)'; g.fillRect(x - 3, y + 34, 46, 3);
+      g.fillStyle = 'rgba(190,201,207,.9)'; g.fillRect(x - 2, y + 37, 44, 1.5);
+      g.fillRect(x + 3, y + 34, 1.4, 7); g.fillRect(x + 37, y + 34, 1.4, 7);
+    }
+    if (rng() < 0.08) {
+      g.fillStyle = '#68727a'; g.fillRect(x + 31, y + 3, 8, 7);
+      g.fillStyle = 'rgba(230,235,238,.5)'; g.fillRect(x + 32, y + 4, 6, 1);
+    }
+    if (rng() < 0.24) {
       ge.fillStyle = pick(['#ffd78a', '#ffe7b4', '#ffcf7a', '#cfe4ff']);
       ge.fillRect(x, y, 40, 40);
       ge.fillStyle = '#000'; ge.fillRect(x + 19, y, 2, 40);
@@ -527,9 +543,31 @@ function pushBox(pal, minx, maxx, minz, maxz, y0, y1, solid = true) {
     t.translate((minx + maxx) / 2, cy, (minz + maxz) / 2); palGeos[pal].push(t);
   };
   if (h > 3) { trim(w + 0.7, 0.5, d + 0.7, y1 - 0.15, 0.85); trim(w + 0.3, 0.14, d + 0.3, y1 - 0.62, 0.7); trim(w + 0.25, 0.9, d + 0.25, y0 + 0.45, 0.6); }
+  // Все декоративные элементы добавляются в общую геометрию палитры — без отдельных draw call.
+  const item = (geo, k, x, y, z) => {
+    const ua = geo.attributes.uv.array;
+    for (let v = 0; v < ua.length / 2; v++) { ua[v * 2] = ROOF_U; ua[v * 2 + 1] = ROOF_V; }
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 3).fill(k), 3));
+    geo.translate(x, y, z); palGeos[pal].push(geo);
+  };
+  // Карнизы между этажами и угловые пилястры делают фасады менее плоскими.
+  if (h > 18 && w > 10 && d > 10 && rng() < 0.76) {
+    const cx0 = (minx + maxx) / 2, cz0 = (minz + maxz) / 2;
+    const bands = Math.min(5, Math.floor(h / 15));
+    for (let f = 1; f <= bands; f++) {
+      const yy = y0 + h * f / (bands + 1);
+      item(new THREE.BoxGeometry(w + 0.12, 0.10, d + 0.12), 0.78, cx0, yy, cz0);
+    }
+    if (rng() < 0.62) {
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        item(new THREE.BoxGeometry(0.22, h * 0.86, 0.22), 0.82,
+          sx < 0 ? minx + 0.42 : maxx - 0.42, y0 + h * 0.5,
+          sz < 0 ? minz + 0.42 : maxz - 0.42);
+      }
+    }
+  }
   // крыша: вентиляция, водяные баки, антенны (всё сливается в тот же меш)
   if (h > 10 && w > 7 && d > 7) {
-    const item = (geo, k, x, y, z) => { const ua = geo.attributes.uv.array; for (let v = 0; v < ua.length / 2; v++) { ua[v * 2] = ROOF_U; ua[v * 2 + 1] = ROOF_V; } geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 3).fill(k), 3)); geo.translate(x, y, z); palGeos[pal].push(geo); };
     const cx0 = (minx + maxx) / 2, cz0 = (minz + maxz) / 2, nI = 2 + ((rng() * 3) | 0);
     for (let i = 0; i < nI; i++) {
       const ox = (rng() - 0.5) * (w - 3.5), oz = (rng() - 0.5) * (d - 3.5), t = rng();
@@ -565,7 +603,7 @@ const isBigBlock = (i, j) => (i === CLUB_BLOCK[0] && j === CLUB_BLOCK[1]) || (i 
 const isShopBlock = (i, j) => SHOP_BLOCKS.some(b => b[0] === i && b[1] === j) || isBigBlock(i, j);
 for (let i = -4; i <= 3; i++) for (let j = -4; j <= 3; j++) {
   const cx = (i + 0.5) * PITCH, cz = (j + 0.5) * PITCH;
-  const park = (i === 0 && j === 0) || rng() < 0.12 || isShopBlock(i, j);
+  const park = (i === 0 && j === 0) || rng() < 0.075 || isShopBlock(i, j);
   blocks.push({ i, j, cx, cz, park });
   // плита квартала (тротуар)
   const sg = new THREE.BoxGeometry(BHALF * 2, CURB, BHALF * 2);
@@ -587,13 +625,49 @@ for (let i = -4; i <= 3; i++) for (let j = -4; j <= 3; j++) {
   } else {
     const pal = (rng() * PALETTES.length) | 0;
     const ph = 4 + rng() * 5;
+    const cx0 = cx, cz0 = cz;
+    const style = (rng() * 6) | 0;
     pushBox(pal, cx - 15, cx + 15, cz - 15, cz + 15, CURB, ph);
-    const nt = 1 + (rng() < 0.4 ? 1 : 0);
-    for (let t = 0; t < nt; t++) {
-      const tw = 14 + rng() * 14, td = 14 + rng() * 14;
-      const tx = cx + (rng() - 0.5) * (30 - tw), tz = cz + (rng() - 0.5) * (30 - td);
-      const th = ph + 14 + rng() * (rng() < 0.25 ? 80 : 38);
+    if (style === 0) {
+      // Башня бизнес-центра с широким основанием.
+      const tw = 16 + rng() * 6, td = 16 + rng() * 6, th = ph + 38 + rng() * 42;
+      const tx = cx0 + (rng() * 3 - 1.5), tz = cz0 + (rng() * 3 - 1.5);
       pushBox(pal, tx - tw / 2, tx + tw / 2, tz - td / 2, tz + td / 2, ph, th);
+    } else if (style === 1) {
+      // Две жилые секции разной высоты.
+      for (const side of [-1, 1]) {
+        const tw = 9.5 + rng() * 1.8, td = 14 + rng() * 3;
+        const tx = cx0 + side * 7.0, tz = cz0 + (rng() * 2.4 - 1.2);
+        const th = ph + 24 + rng() * 31 + (side > 0 ? 8 : 0);
+        pushBox(pal, tx - tw / 2, tx + tw / 2, tz - td / 2, tz + td / 2, ph, th);
+      }
+    } else if (style === 2) {
+      // Длинный офисный корпус.
+      const tw = 25 + rng() * 2.2, td = 13 + rng() * 3.5, th = ph + 22 + rng() * 27;
+      const tx = cx0 + (rng() * 1.4 - 0.7), tz = cz0 + (rng() * 2 - 1);
+      pushBox(pal, tx - tw / 2, tx + tw / 2, tz - td / 2, tz + td / 2, ph, th);
+    } else if (style === 3) {
+      // Ступенчатая высотка: второй объём уже первого.
+      const h1 = ph + 28 + rng() * 15, h2 = h1 + 22 + rng() * 26;
+      pushBox(pal, cx0 - 11.5, cx0 + 11.5, cz0 - 11.5, cz0 + 11.5, ph, h1);
+      pushBox(pal, cx0 - 7.2, cx0 + 7.2, cz0 - 7.2, cz0 + 7.2, h1, h2);
+    } else if (style === 4) {
+      // Небольшой квартал из трёх отдельных жилых корпусов.
+      for (const side of [-1, 0, 1]) {
+        const tw = 7.2 + rng() * 1.3, td = 11 + rng() * 3;
+        const tx = cx0 + side * 9.0, tz = cz0 + (rng() * 3 - 1.5);
+        const th = ph + 13 + rng() * 19;
+        pushBox(pal, tx - tw / 2, tx + tw / 2, tz - td / 2, tz + td / 2, ph, th);
+      }
+    } else {
+      // Смешанная застройка: одна или две башни с разными габаритами.
+      const nt = 1 + (rng() < 0.42 ? 1 : 0);
+      for (let t = 0; t < nt; t++) {
+        const tw = 13 + rng() * 13, td = 13 + rng() * 13;
+        const tx = cx0 + (rng() - 0.5) * (30 - tw), tz = cz0 + (rng() - 0.5) * (30 - td);
+        const th = ph + 16 + rng() * (rng() < 0.25 ? 78 : 42);
+        pushBox(pal, tx - tw / 2, tx + tw / 2, tz - td / 2, tz + td / 2, ph, th);
+      }
     }
     solids.push({ minx: cx - 15, maxx: cx + 15, minz: cz - 15, maxz: cz + 15 });
     for (const s of [-1, 1]) for (const o of [-8, 8]) {
@@ -809,7 +883,7 @@ function updateEnvironment(dt, fx, fz) {
   skyMat.uniforms.uTop.value.copy(cTop); skyMat.uniforms.uHor.value.copy(cHor);
   skyMat.uniforms.uSunDir.value.set(sx, sy, sz); skyMat.uniforms.uNight.value = night;
   skyMat.uniforms.uSunCol.value.setRGB(1, 0.8 - twi * 0.25, 0.55 - twi * 0.3);
-  scene.fog.color.copy(cHor); scene.fog.near = lerp(35, 70, day); scene.fog.far = lerp(210, 340, day);
+  // Туман отключён намеренно: не добавляем атмосферную дымку на дальнем плане.
   hemi.color.setRGB(lerp(0.12, 0.75, day), lerp(0.16, 0.85, day), lerp(0.3, 1.0, day));
   hemi.groundColor.setRGB(lerp(0.03, 0.4, day), lerp(0.03, 0.35, day), lerp(0.04, 0.3, day));
   hemi.intensity = lerp(0.35, 1.0, day);
@@ -833,8 +907,14 @@ function updateEnvironment(dt, fx, fz) {
     ENV._lt = (ENV._lt || 0) - dt;
     if (ENV._lt <= 0) {
       ENV._lt = 0.4;
-      const sorted = lampSpots.map(p => ({ p, d: (p.x - fx) ** 2 + (p.z - fz) ** 2 })).sort((u, v) => u.d - v.d);
-      for (let i = 0; i < lampLights.length; i++) lampLights[i].position.set(sorted[i].p.x, 5.8, sorted[i].p.z);
+      let a = null, b = null, da = Infinity, db = Infinity;
+      for (const p of lampSpots) {
+        const d = (p.x - fx) ** 2 + (p.z - fz) ** 2;
+        if (d < da) { b = a; db = da; a = p; da = d; }
+        else if (d < db) { b = p; db = d; }
+      }
+      if (a) lampLights[0].position.set(a.x, 5.8, a.z);
+      if (b) lampLights[1].position.set(b.x, 5.8, b.z);
     }
     for (const l of lampLights) l.intensity = 90 * night;
   } else for (const l of lampLights) l.intensity = 0;
@@ -1343,7 +1423,10 @@ function pedEdgePos(p) {
   let x = lerp(a.x, b.x, t), z = lerp(a.z, b.z, t);
   const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
   const k = p.edge.cross ? 0.5 : 1;
-  x += -dz / l * p.lane * k; z += dx / l * p.lane * k;
+  // Боковая полоса плавно исчезает у узлов; следующий сегмент начинается точно в той же точке.
+  const edgeBlend = smooth(0, 0.16, Math.min(t, 1 - t));
+  const lane = p.lane * k * edgeBlend;
+  x += -dz / l * lane; z += dx / l * lane;
   return [x, z, Math.atan2(dx, dz)];
 }
 function nearestNode(x, z) {
@@ -1359,7 +1442,7 @@ function pickEdge(n, prev) {
   return pick(walks.length ? walks : list);
 }
 function startOnNode(p, n, prev) {
-  p.from = n; p.edge = pickEdge(n, prev); p.to = p.edge.to; p.prog = 0; p.lane = rand(-0.6, 0.6);
+  p.from = n; p.edge = pickEdge(n, prev); p.to = p.edge.to; p.prog = 0;
 }
 
 const pedList = [];
@@ -1368,25 +1451,25 @@ const BLOB_MAT = (() => { const c = document.createElement('canvas'); c.width = 
 function spawnPed(spec) {
   const h = createHuman(spec || randomSpec());
   h.root.scale.setScalar(rand(0.95, 1.05));
-  { const sh = new THREE.Mesh(BLOB_GEO, BLOB_MAT); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.045; sh.renderOrder = 1; h.root.add(sh); }
+  { const sh = new THREE.Mesh(BLOB_GEO, BLOB_MAT); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.045; sh.renderOrder = 1; h.root.add(sh); h.shadowMesh = sh; }
   scene.add(h.root);
   const p = {
     h, root: h.root, x: 0, y: 0, z: 0, heading: Math.random() * TAU, vx: 0, vz: 0, vy: 0, state: 'walk', t: 0, hp: 100,
-    from: null, to: null, edge: null, prog: 0, lane: 0, speed: rand(1.15, 1.7), phase: rand(0, 6), threat: { x: 0, z: 0 },
-    flinch: 0, vis: true, kind: 0, lie: 0, lieSign: 1, handsT: 0, prev: null, col: [0.7, 0.7, 0.7], air: false
+    from: null, to: null, edge: null, prog: 0, lane: rand(-0.34, 0.34), speed: rand(1.25, 1.75), phase: rand(0, 6), animClock: rand(0, 20), threat: { x: 0, z: 0 },
+    flinch: 0, vis: true, kind: 0, lie: 0, lieSign: 1, handsT: 0, prev: null, col: [0.7, 0.7, 0.7], air: false, animPose: new Float32Array([h.legL.rotation.x, h.legR.rotation.x, h.kneeL.rotation.x, h.kneeR.rotation.x, h.armL.rotation.x, h.armR.rotation.x, h.armL.rotation.z, h.armR.rotation.z, h.elbowL.rotation.x, h.elbowR.rotation.x, h.torso.rotation.x, h.torso.rotation.z, h.torso.position.y])
   };
   respawnPed(p, true);
   peds.push(p); return p;
 }
 function respawnPed(p, anywhere) {
-  if (p.shop) { p.x = p.homeX; p.z = p.homeZ; p.y = CURB; p.state = 'shopidle'; p.hp = 120; p.lie = 0; p.t = 0; p.hostile = false; p.vx = p.vz = p.vy = 0; p.air = false; p.root.visible = true; p.root.rotation.set(0, p.heading, 0); return; }
-  if (p.club) { if (dateGirl === p) dateGirl = null; p.x = p.homeX; p.z = p.homeZ; p.y = CURB; p.state = 'clubidle'; p.hp = 100; p.lie = 0; p.t = 0; p.vx = p.vz = p.vy = 0; p.air = false; p.root.visible = true; return; }
+  if (p.shop) { p.x = p.homeX; p.z = p.homeZ; p.y = CURB; p.visualY = p.y; p.state = 'shopidle'; p.hp = 120; p.lie = 0; p.t = 0; p.hostile = false; p.vx = p.vz = p.vy = 0; p.air = false; p.root.visible = true; p.root.rotation.set(0, p.heading, 0); return; }
+  if (p.club) { if (dateGirl === p) dateGirl = null; p.x = p.homeX; p.z = p.homeZ; p.y = CURB; p.visualY = p.y; p.state = 'clubidle'; p.hp = 100; p.lie = 0; p.t = 0; p.vx = p.vz = p.vy = 0; p.air = false; p.root.visible = true; return; }
   if (p.cop) p.hostile = false;
   let n, tries = 0;
   do { n = pick(nodes); tries++; } while (!anywhere && tries < 30 && hyp(n.x - pl.x, n.z - pl.z) < 60);
   startOnNode(p, n, null); p.prog = rand(0, 0.9);
-  const [x, z, hd] = pedEdgePos(p); p.x = x; p.z = z; p.heading = hd; p.y = groundY(x, z);
-  p.state = 'walk'; p.hp = 100; p.lie = 0; p.t = 0; p.vx = p.vz = p.vy = 0; p.air = false; p.flinch = 0;
+  const [x, z, hd] = pedEdgePos(p); p.x = x; p.z = z; p.heading = hd; p.y = groundY(x, z); p.visualY = p.y;
+  p.state = 'walk'; p.hp = 100; p.lie = 0; p.t = 0; p.vx = p.vz = p.vy = 0; p.aiVx = p.aiVz = 0; p.air = false; p.flinch = 0;
   p.root.visible = true; p.root.rotation.set(0, hd, 0);
 }
 function setFlee(p, tx, tz, secs) {
@@ -1427,7 +1510,7 @@ function updatePeds(dt) {
   const f = pl.inVeh ? pl.inVeh : null;
   for (const p of peds) {
     const dxp = p.x - pl.x, dzp = p.z - pl.z, dist = Math.hypot(dxp, dzp);
-    p.vis = dist < 125; p.root.visible = p.vis; if (p.h.setLod) p.h.setLod(p.h.lodFar ? dist > 13 : dist > 18);
+    p.vis = dist < 125; p.root.visible = p.vis; if (p.h.setLod) p.h.setLod(p.h.lodFar ? dist > 30 : dist > 38);
     let st = p.state;
     p.flinch = Math.max(0, p.flinch - dt);
     // враги: продавец и полиция
@@ -1437,6 +1520,10 @@ function updatePeds(dt) {
       if (p.shop && p.hostile && pl.dead) { p.hostile = false; }
     }
 
+    // Реакция прохожих: оружие в руках или быстрый разбег рядом заставляют их уступить дорогу.
+    if (!p.cop && !p.shop && !p.gang && (st === 'walk' || st === 'wait' || st === 'idle') && dist < 6.5 && (pl.aiming || pl.armed > 0 || pl.speed > 5.2)) {
+      setFlee(p, pl.x, pl.z, rand(3.5, 6)); st = p.state;
+    }
     // угрозы: быстрая машина рядом
     if (st === 'walk' || st === 'wait' || st === 'idle' || st === 'handsup' || st === 'return') {
       for (const v of vehicles) {
@@ -1500,9 +1587,13 @@ function updatePeds(dt) {
       const dx = p.to.x - p.x, dz = p.to.z - p.z, d = Math.hypot(dx, dz);
       if (d < 0.8 || (p.t -= dt) <= 0) { startOnNode(p, p.to, null); const [x, z] = pedEdgePos(p); p.x = x; p.z = z; p.state = 'walk'; }
       else {
-        const vx = dx / d * 2.4, vz = dz / d * 2.4; p.x += vx * dt; p.z += vz * dt;
-        const q = { x: p.x, z: p.z }; resolveStatic(q, 0.3); p.x = q.x; p.z = q.z;
-        p.heading = dampAngle(p.heading, Math.atan2(vx, vz), 8, dt); p.phase += dt * 2.4 * 2.4; p.y = groundY(p.x, p.z);
+        const vx = dx / d * 2.4, vz = dz / d * 2.4;
+        p.aiVx = damp(p.aiVx || 0, vx, 7, dt); p.aiVz = damp(p.aiVz || 0, vz, 7, dt);
+        p.x += p.aiVx * dt; p.z += p.aiVz * dt;
+        const q = { x: p.x, z: p.z }, hit = resolveStatic(q, 0.3);
+        if (hit.hit) { const vn = p.aiVx * hit.nx + p.aiVz * hit.nz; if (vn < 0) { p.aiVx -= hit.nx * vn; p.aiVz -= hit.nz * vn; } }
+        p.x = q.x; p.z = q.z;
+        p.heading = dampAngle(p.heading, Math.atan2(p.aiVx, p.aiVz), 8, dt); p.phase += dt * 2.4 * 2.4; p.y = groundY(p.x, p.z);
       }
     } else if (st === 'handsup') {
       p.handsT -= dt; p.heading = dampAngle(p.heading, Math.atan2(-dxp, -dzp), 8, dt);
@@ -1513,17 +1604,21 @@ function updatePeds(dt) {
       else if (p.t <= 0) p.state = 'walk';
     } else { // walk
       let sp = p.speed;
-      // притормаживаем перед идущим впереди
+      // Мягкая дистанция до впереди идущего: не дёргаем координату поперёк тротуара.
+      const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
       for (const o of peds) {
-        if (o === p || o.state !== 'walk') continue;
-        const ox = o.x - p.x, oz = o.z - p.z; if (Math.abs(ox) > 1.6 || Math.abs(oz) > 1.6) continue;
-        const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
-        if (ox * fx + oz * fz > 0 && Math.hypot(ox, oz) < 1.3) { sp *= 0.55; p.lane += (ox * fz - oz * fx > 0 ? -1 : 1) * dt * 0.8; p.lane = clamp(p.lane, -0.9, 0.9); }
+        if (o === p || o.state !== 'walk' || o.edge !== p.edge) continue;
+        const ox = o.x - p.x, oz = o.z - p.z;
+        const ahead = ox * fx + oz * fz;
+        const side = Math.abs(ox * fz - oz * fx);
+        if (ahead > 0.35 && ahead < 1.8 && side < 0.55) {
+          sp *= clamp((ahead - 0.28) / 1.25, 0.12, 1);
+        }
       }
       p.prog += sp * dt / p.edge.len;
       if (p.prog >= 1) {
         const n = p.to, prev = p.from;
-        p.from = n; p.edge = pickEdge(n, prev); p.to = p.edge.to; p.prog = 0; p.lane = rand(-0.6, 0.6);
+        p.from = n; p.edge = pickEdge(n, prev); p.to = p.edge.to; p.prog = 0;
         if (!walkOk(p.edge.cross)) { p.state = 'wait'; }
         else if (Math.random() < 0.08) { p.state = 'idle'; p.t = rand(3, 8); p.kind = (Math.random() * 2) | 0; }
       }
@@ -1536,7 +1631,12 @@ function updatePeds(dt) {
 
     // --- визуализация / анимация
     const r = p.root, h = p.h;
-    r.position.set(p.x, p.y + 0.2 * p.lie, p.z);
+    p.animClock = (p.animClock || 0) + dt;
+    const rootYaw0 = r.rotation.y;
+    const pose = p.animPose;
+    const targetY = p.y + 0.2 * p.lie;
+    p.visualY = damp(p.visualY === undefined ? targetY : p.visualY, targetY, p.air ? 25 : 34, dt);
+    r.position.set(p.x, p.visualY, p.z);
     r.rotation.set(-p.lieSign * (Math.PI / 2) * p.lie, p.heading, 0, 'YXZ');
     const s = p.state;
     if (p.gun && s !== 'fight') p.gun.visible = false;
@@ -1546,11 +1646,11 @@ function updatePeds(dt) {
       h.torso.position.y = Math.abs(Math.sin(p.phase)) * 0.03;
     } else if (s === 'date') {
       if (p.moving) { const a = Math.sin(p.phase) * 0.62; h.legL.rotation.x = a; h.legR.rotation.x = -a; h.armL.rotation.x = -a * 0.8; h.armR.rotation.x = a * 0.8; }
-      else { h.legL.rotation.x = h.legR.rotation.x = 0; h.armL.rotation.x = h.armR.rotation.x = 0.05 + Math.sin(performance.now() / 700) * 0.03; }
+      else { h.legL.rotation.x = h.legR.rotation.x = 0; h.armL.rotation.x = h.armR.rotation.x = 0.05 + Math.sin(p.animClock * 1.3) * 0.018; }
     } else if (s === 'clubidle') {
-      const t = performance.now() / 1000 * (p.dj ? 1.2 : 2.1) + p.dance, bt = Math.sin(t * 2);
+      const t = p.animClock * (p.dj ? 1.2 : 2.1) + (p.dance || 0), bt = Math.sin(t * 2);
       if (p.dj) { h.armL.rotation.x = -1.1 + Math.sin(t * 4) * 0.25; h.armR.rotation.x = -1.1 + Math.cos(t * 4) * 0.25; h.legL.rotation.x = h.legR.rotation.x = 0; }
-      else if (p.girl) { h.armL.rotation.x = -2.5 + Math.sin(t * 2) * 0.5; h.armR.rotation.x = -2.5 + Math.cos(t * 2) * 0.5; h.armL.rotation.z = -0.5 + Math.sin(t) * 0.25; h.armR.rotation.z = 0.5 - Math.sin(t) * 0.25; h.legL.rotation.x = bt * 0.25; h.legR.rotation.x = -bt * 0.25; }
+      else if (p.girl) { h.armL.rotation.x = -2.5 + Math.sin(t * 2) * 0.5; h.armR.rotation.x = -2.5 + Math.cos(t * 2) * 0.5; h.armL.rotation.z = -ARM_ANG - 0.5 + Math.sin(t) * 0.25; h.armR.rotation.z = ARM_ANG + 0.5 - Math.sin(t) * 0.25; h.legL.rotation.x = bt * 0.25; h.legR.rotation.x = -bt * 0.25; }
       else if (p.cop) { h.armL.rotation.x = h.armR.rotation.x = 0.05; h.legL.rotation.x = h.legR.rotation.x = 0; }
       else { h.armL.rotation.x = -0.9 + Math.sin(t * 2) * 0.5; h.armR.rotation.x = -0.9 - Math.sin(t * 2) * 0.5; h.legL.rotation.x = bt * 0.2; h.legR.rotation.x = -bt * 0.2; }
       if (!p.cop) { h.torso.position.y = Math.abs(bt) * 0.035; r.rotation.y = p.heading + Math.sin(t) * 0.25; }
@@ -1559,27 +1659,48 @@ function updatePeds(dt) {
       h.legL.rotation.x = a; h.legR.rotation.x = -a; h.armL.rotation.x = -a - 0.5; h.armR.rotation.x = a - 0.5;
       h.torso.position.y = Math.abs(Math.sin(p.phase)) * 0.05;
     } else if (s === 'handsup') {
-      const t = performance.now() / 1000;
-      h.armL.rotation.x = -2.85 + Math.sin(t * 9 + p.phase) * 0.06; h.armR.rotation.x = -2.85 + Math.cos(t * 9 + p.phase) * 0.06;
+      const t = p.animClock;
+      h.armL.rotation.x = -2.78 + Math.sin(t * 2.2 + p.phase) * 0.035; h.armR.rotation.x = -2.78 + Math.cos(t * 2.2 + p.phase) * 0.035;
       h.legL.rotation.x = h.legR.rotation.x = 0;
     } else if (s === 'fight') {
       const walkA = p.moving ? Math.sin(p.phase) * 0.6 : 0;
       h.legL.rotation.x = walkA; h.legR.rotation.x = -walkA;
+      h.kneeL.rotation.x = Math.max(0, -walkA * 1.3) + 0.04; h.kneeR.rotation.x = Math.max(0, walkA * 1.3) + 0.04;
       h.armL.rotation.x = -Math.PI / 2 + 0.05 - (p.kick || 0) * 0.2; h.armR.rotation.x = -1.35 - (p.kick || 0) * 0.1; h.armR.rotation.z = -0.35;
       h.elbowL.rotation.x = -0.1; h.elbowR.rotation.x = -0.5; h.torso.rotation.x = 0;
       if (p.gun) p.gun.visible = true;
-      p.col = p.col; continue;
+      p.col = p.col;
     } else if (s === 'idle' || s === 'wait' || s === 'shopidle') {
-      const t = performance.now() / 1000;
+      const t = p.animClock;
       h.legL.rotation.x = h.legR.rotation.x = 0;
       if (p.kind === 0 || s === 'wait') { h.armR.rotation.x = s === 'idle' ? -2.0 : 0.05; h.armL.rotation.x = 0.05 + Math.sin(t * 1.5 + p.phase) * 0.04; }
       else { h.armL.rotation.x = h.armR.rotation.x = 0.35; }
     } else { // down / dead / getup
       h.legL.rotation.x = 0.3; h.legR.rotation.x = -0.2; h.armL.rotation.x = -0.6; h.armR.rotation.x = -1.2;
     }
-    limbBend(h);
+    if (s !== 'fight') limbBend(h);
+    if (s === 'fight') h.armR.rotation.z = -0.35;
+    else if (h.rigged) {
+      if (!(s === 'clubidle' && p.girl)) { h.armL.rotation.z = -ARM_ANG; h.armR.rotation.z = ARM_ANG; }
+    } else if (s !== 'clubidle') { h.armL.rotation.z = -0.05; h.armR.rotation.z = 0.05; }
+    if (s !== 'walk' && s !== 'flee' && s !== 'clubidle') h.torso.position.y = 0;
     h.torso.rotation.x = p.flinch > 0 ? p.flinch * 1.6 : 0;
-    h.armL.rotation.z = -0.05; h.armR.rotation.z = 0.05;
+    // Мягкое смешивание суставов убирает резкие щелчки при смене состояния NPC.
+    const blend = (s === 'walk' || s === 'return' || s === 'flee') ? 16 : (s === 'fight' ? 13 : 9);
+    pose[0] = damp(pose[0], h.legL.rotation.x, blend, dt); h.legL.rotation.x = pose[0];
+    pose[1] = damp(pose[1], h.legR.rotation.x, blend, dt); h.legR.rotation.x = pose[1];
+    pose[2] = damp(pose[2], h.kneeL.rotation.x, blend, dt); h.kneeL.rotation.x = pose[2];
+    pose[3] = damp(pose[3], h.kneeR.rotation.x, blend, dt); h.kneeR.rotation.x = pose[3];
+    pose[4] = damp(pose[4], h.armL.rotation.x, blend, dt); h.armL.rotation.x = pose[4];
+    pose[5] = damp(pose[5], h.armR.rotation.x, blend, dt); h.armR.rotation.x = pose[5];
+    pose[6] = damp(pose[6], h.armL.rotation.z, blend, dt); h.armL.rotation.z = pose[6];
+    pose[7] = damp(pose[7], h.armR.rotation.z, blend, dt); h.armR.rotation.z = pose[7];
+    pose[8] = damp(pose[8], h.elbowL.rotation.x, blend, dt); h.elbowL.rotation.x = pose[8];
+    pose[9] = damp(pose[9], h.elbowR.rotation.x, blend, dt); h.elbowR.rotation.x = pose[9];
+    pose[10] = damp(pose[10], h.torso.rotation.x, blend, dt); h.torso.rotation.x = pose[10];
+    pose[11] = damp(pose[11], h.torso.rotation.z, blend, dt); h.torso.rotation.z = pose[11];
+    pose[12] = damp(pose[12], h.torso.position.y, blend, dt); h.torso.position.y = pose[12];
+    r.rotation.y = dampAngle(rootYaw0, r.rotation.y, s === 'clubidle' ? 7 : 18, dt);
     p.col = p.col;
   }
 }
@@ -1588,6 +1709,13 @@ function updatePeds(dt) {
 // ============================================================ полиция, продавец, розыск
 let wanted = 0, wantedT = 0;
 const cops = [];
+const policeIntel = { x: 0, z: 0, age: 999 };
+function policeHasSight(sx, sy, sz, tx, ty, tz, skipVeh = null) {
+  const dx = tx - sx, dy = ty - sy, dz = tz - sz, d = Math.hypot(dx, dy, dz);
+  if (d < 0.01) return true;
+  const blocked = castRay(sx, sy, sz, dx / d, dy / d, dz / d, d, skipVeh);
+  return !blocked || HIT.t >= d - 1.1 || (HIT.kind === 'veh' && HIT.obj === pl.inVeh);
+}
 const copSpec = () => ({
   female: Math.random() < 0.2, skin: pick(SKINS), hairColor: pick([0x1e1814, 0x5a3a1e, 0x0e0e10]), hairStyle: 'short', brow: 0, beard: false, build: 1.05,
   top: { type: 'police', color: 0x27406e, color2: 0x1b2a4a }, bottom: { type: 'trousers', color: 0x151c2e },
@@ -1611,55 +1739,94 @@ function spawnShopkeeper(x, z, heading) {
 }
 function crimeAlert(level, x, z) {
   wanted = Math.min(5, Math.max(wanted, level)); wantedT = 0;
+  policeIntel.x = x; policeIntel.z = z; policeIntel.age = 0;
   for (const c of cops) if (c.state !== 'dead' && hyp(c.x - x, c.z - z) < 90) c.hostile = true;
 }
 // стрельба врага (продавец / полицейский) по игроку
 function gunnerStep(p, dt, dist) {
   const dx = pl.x - p.x, dz = pl.z - p.z;
-  p.heading = dampAngle(p.heading, Math.atan2(dx, dz), 10, dt);
-  p.fireT -= dt;
   const ox = p.x, oy = p.y + 1.4, oz = p.z, ty = pl.y + 1.1;
   const dy = ty - oy, L = Math.hypot(dx, dy, dz) || 1, ux = dx / L, uy = dy / L, uz = dz / L;
-  castRay(ox, oy, oz, ux, uy, uz, L, null);
-  const clear = !(HIT.kind === 'wall' || HIT.kind === 'veh' || HIT.kind === 'ground') || HIT.t > L - 0.8;
-  if (clear && L < 48 && p.fireT <= 0 && !pl.dead) {
-    p.fireT = (p.cop||p.gang) ? rand(0.9, 1.5) : rand(0.6, 1.05);
+  p.sightTimer = (p.sightTimer || 0) - dt;
+  if (p.sightTimer <= 0) {
+    castRay(ox, oy, oz, ux, uy, uz, L, null);
+    p.canSeePlayer = !(HIT.kind === 'wall' || HIT.kind === 'veh' || HIT.kind === 'ground') || HIT.t > L - 0.8 || (HIT.kind === 'veh' && HIT.obj === pl.inVeh);
+    p.sightTimer = 0.14;
+  }
+  const clear = !!p.canSeePlayer;
+  const canSee = clear && L < 72 && !pl.dead;
+  if (canSee) {
+    p.lastSeenX = pl.x; p.lastSeenZ = pl.z; p.lastSeenT = 0;
+    policeIntel.x = pl.x; policeIntel.z = pl.z; policeIntel.age = 0;
+  } else p.lastSeenT = (p.lastSeenT || 0) + dt;
+  const hasMemory = Number.isFinite(p.lastSeenX) && p.lastSeenT < 14;
+  const tx = canSee ? pl.x : hasMemory ? p.lastSeenX : (p.homeX ?? p.x);
+  const tz = canSee ? pl.z : hasMemory ? p.lastSeenZ : (p.homeZ ?? p.z);
+  const mdx = tx - p.x, mdz = tz - p.z, ml = Math.hypot(mdx, mdz) || 1;
+  const mxu = mdx / ml, mzu = mdz / ml;
+  p.heading = dampAngle(p.heading, canSee ? Math.atan2(dx, dz) : Math.atan2(mdx, mdz), 8, dt);
+  p.fireT -= dt;
+  if (canSee && clear && L < 48 && p.fireT <= 0) {
+    p.fireT = (p.cop || p.gang) ? rand(1.0, 1.6) : rand(0.7, 1.1);
     const sh = Math.sin(p.heading), ch = Math.cos(p.heading);
     const mx = p.x + sh * 0.75 - ch * 0.27, my = p.y + 1.38, mz = p.z + ch * 0.75 + sh * 0.27;
     const mv = pl.inVeh ? clamp(Math.hypot(pl.inVeh.vx, pl.inVeh.vz) / 14, 0, 1) : clamp(pl.speed / 6, 0, 1);
-    const hit = Math.random() < clamp(((p.cop||p.gang) ? 0.5 : 0.56) - L * 0.011 - mv * 0.28, 0.06, 0.55);
+    const hit = Math.random() < clamp(((p.cop || p.gang) ? 0.5 : 0.56) - L * 0.011 - mv * 0.28, 0.06, 0.55);
     const ex = pl.x + (hit ? 0 : rand(-1.6, 1.6)), ey = pl.y + 1.1 + (hit ? 0 : rand(-0.6, 0.8)), ez = pl.z + (hit ? 0 : rand(-1.6, 1.6));
     spawnTracer(mx, my, mz, ex, ey, ez);
     fxMuzzle(mx, my, mz, ux, uy, uz, 0);
     SND.pistol(); alertShot(p.x, p.z, p);
-    if (hit) hurtPlayer((p.cop||p.gang) ? rand(5, 9) : rand(6, 11));
+    if (hit) hurtPlayer((p.cop || p.gang) ? rand(5, 9) : rand(6, 11));
     p.flinch = 0.0; p.kick = 1;
   }
   p.kick = Math.max(0, (p.kick || 0) - dt * 8);
-  // перемещение: преследование (полицейские) / защита лавки (продавец)
-  const want = (p.cop||p.gang) ? 11 : 7;
+  // Патруль идёт к последнему замеченному месту, а не телепатически следует за игроком сквозь стены.
+  const want = (p.cop || p.gang) ? 11 : 7;
   let vx = 0, vz = 0;
-  p.stT = (p.stT || 0) - dt; if (p.stT <= 0) { p.stT = rand(1, 2.4); p.stDir = Math.random() < 0.5 ? -1 : 1; }
-  if ((p.cop||p.gang) && (L > want + 2 || !clear)) {      // бегут к цели, заходя с фланга
-    const run = L > 30 ? 5.2 : 3.6, fl = ((p.fl = p.fl || (Math.random() < 0.5 ? -1 : 1)) * Math.min(0.5, 8 / (L + 1)));
-    const cx = Math.cos(fl), sx = Math.sin(fl); vx = (ux * cx - uz * sx) * run; vz = (uz * cx + ux * sx) * run;
+  p.stT = (p.stT || 0) - dt; if (p.stT <= 0) { p.stT = rand(1.8, 3.2); p.stDir = Math.random() < 0.5 ? -1 : 1; }
+  if ((p.cop || p.gang) && ml > want + 1.8) {
+    const run = ml > 28 ? 4.4 : 3.0; vx = mxu * run; vz = mzu * run;
+  } else if ((p.cop || p.gang) && canSee && ml >= want - 3) {
+    vx = -mzu * p.stDir * 0.9; vz = mxu * p.stDir * 0.9;
+  } else if (!(p.cop || p.gang) && !clear && hyp(p.x - p.homeX, p.z - p.homeZ) > 1) {
+    const hx = p.homeX - p.x, hz = p.homeZ - p.z, hl = Math.hypot(hx, hz) || 1; vx = hx / hl * 2.0; vz = hz / hl * 2.0;
   }
-  else if ((p.cop||p.gang) && L >= want - 3) { vx = -uz * p.stDir * 1.5; vz = ux * p.stDir * 1.5; }     // боковой шаг при стрельбе
-  else if (L > want + 2 && ((p.cop||p.gang) || hyp(p.x - p.homeX, p.z - p.homeZ) < 16)) { vx = ux * 3.4; vz = uz * 3.4; }
-  else if (L < want - 3 && (p.cop||p.gang)) { vx = -ux * 1.6; vz = -uz * 1.6; }
-  else if (!(p.cop||p.gang) && clear === false && hyp(p.x - p.homeX, p.z - p.homeZ) > 1) { const hx = p.homeX - p.x, hz = p.homeZ - p.z, hl = Math.hypot(hx, hz) || 1; vx = hx / hl * 2.2; vz = hz / hl * 2.2; }
-  if (vx || vz) {
-    p.x += vx * dt; p.z += vz * dt; const q = { x: p.x, z: p.z }; resolveStatic(q, 0.32); p.x = q.x; p.z = q.z; p.y = groundY(p.x, p.z);
-    p.phase += dt * Math.hypot(vx, vz) * 2.6; p.moving = true;
+  p.aiVx = damp(p.aiVx || 0, vx, 7.5, dt); p.aiVz = damp(p.aiVz || 0, vz, 7.5, dt);
+  if (Math.abs(p.aiVx) + Math.abs(p.aiVz) > 0.08) {
+    p.x += p.aiVx * dt; p.z += p.aiVz * dt;
+    const q = { x: p.x, z: p.z }, hit = resolveStatic(q, 0.32);
+    if (hit.hit) {
+      const vn = p.aiVx * hit.nx + p.aiVz * hit.nz;
+      if (vn < 0) { p.aiVx -= hit.nx * vn; p.aiVz -= hit.nz * vn; }
+      // Если стена полностью остановила офицера, он пробует обойти её по касательной.
+      if (Math.hypot(p.aiVx, p.aiVz) < 0.7 && ml > want + 1.5) {
+        const side = Math.sign((-hit.nz) * mxu + hit.nx * mzu) || p.stDir || 1;
+        const run = ml > 28 ? 4.0 : 2.8;
+        p.aiVx = -hit.nz * side * run; p.aiVz = hit.nx * side * run;
+      }
+    }
+    p.x = q.x; p.z = q.z; p.y = groundY(p.x, p.z);
+    p.phase += dt * Math.hypot(p.aiVx, p.aiVz) * 2.5; p.moving = true;
   } else p.moving = false;
+  if (p.cop && !canSee && p.lastSeenT > 14) { p.hostile = false; p.state = 'return'; p.to = nearestNode(p.x, p.z); p.t = 12; }
 }
 function updateWanted(dt) {
   if (wanted > 0) {
+    policeIntel.age += dt;
+    const P = plTarget();
     let seen = false;
-    for (const c of cops) if (c.hostile && c.state !== 'dead' && hyp(c.x - pl.x, c.z - pl.z) < 60) { seen = true; break; }
-    if (!seen) for (const v of copCars) if (!v.dead && hyp(v.x - pl.x, v.z - pl.z) < 130) { seen = true; break; }
-    wantedT += seen ? dt * 0.15 : dt;
-    if (wantedT > 30 || pl.dead) { wanted = 0; wantedT = 0; for (const c of cops) if (c.hostile) { c.hostile = false; if (c.state === 'fight') { c.state = 'return'; c.to = nearestNode(c.x, c.z); c.t = 12; } } }
+    for (const c of cops) {
+      if (c.hostile && c.state !== 'dead' && c.canSeePlayer && hyp(c.x - P.x, c.z - P.z) < 78) { seen = true; break; }
+    }
+    if (!seen) for (const v of copCars) {
+      if (v.cop && !v.cop.parked && !v.dead && v.cop.canSeePlayer && hyp(v.x - P.x, v.z - P.z) < 135) { seen = true; break; }
+    }
+    if (seen) { policeIntel.x = P.x; policeIntel.z = P.z; policeIntel.age = 0; }
+    wantedT += seen ? dt * 0.06 : dt * (policeIntel.age < 12 ? 0.42 : 1.25);
+    if (wantedT > 36 || pl.dead) {
+      wanted = 0; wantedT = 0; policeIntel.age = 999;
+      for (const c of cops) if (c.hostile) { c.hostile = false; if (c.state === 'fight') { c.state = 'return'; c.to = nearestNode(c.x, c.z); c.t = 12; } }
+    }
   }
 }
 // ============================================================ цельное объёмное тело человека + скелет
@@ -1900,7 +2067,7 @@ function createHuman(S) {
   if (!BODY_OK) return createHumanLegacy(S);
   const vk = variantFor(S), V = BODY_VARIANTS[vk], lib = BODY_LIB[vk], P = lib.hi.P;
   const root = new THREE.Group();
-  // кости (в bind-позе руки/ноги чуть разведены, потом обнуляются)
+  // Кости остаются в той же bind-позе, в которой построена геометрия тела.
   const bone = (x, y, z) => { const b = new THREE.Bone(); b.position.set(x, y, z); return b; };
   const spine = bone(0, 0, 0);
   const armL = bone(...P.arms[0].S), armR = bone(...P.arms[1].S);
@@ -1918,20 +2085,29 @@ function createHuman(S) {
     const g = new THREE.BufferGeometry();
     for (const k of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight']) g.setAttribute(k, geoBase.getAttribute(k));
     g.setIndex(geoBase.getIndex()); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const m = new THREE.SkinnedMesh(g, pedMat); m.frustumCulled = false; m.castShadow = true;
+    const m = new THREE.SkinnedMesh(g, pedMat);
+    m.frustumCulled = true; m.castShadow = false; // у людей есть мягкая контактная тень под ногами
+    g.computeBoundingSphere();
+    if (g.boundingSphere) g.boundingSphere.radius += 0.42; // запас на махи рук и ног
     root.add(m); m.bind(skeleton, new THREE.Matrix4()); return m;
   };
   const meshHi = mkMesh(lib.ghi, colors), meshLo = mkMesh(lib.glo, colorsLo); meshLo.visible = false;
-  // в позу покоя
-  for (const b of [armL, armR, legL, legR]) b.rotation.z = 0;
+  // Не обнуляем rotation.z: skin inverse matrices уже рассчитаны для ARM_ANG / LEG_ANG.
   // одежда, волосы, лицо и аксессуары - жёстко на корпусе
   const att = bodyAttachments(S, V);
-  const attMesh = new THREE.Mesh(mergeGeometries(att), pedMat); attMesh.castShadow = true; spine.add(attMesh);
+  const attMesh = new THREE.Mesh(mergeGeometries(att), pedMat); attMesh.castShadow = false; spine.add(attMesh);
   const face = new THREE.Mesh(faceGeo, getFaceMat(!!S.female, S.brow !== undefined ? S.brow : 0)); face.renderOrder = 2; spine.add(face);
   const handL = new THREE.Group(); handL.position.set(0, -0.26, 0); elbowL.add(handL);
   const handR = new THREE.Group(); handR.position.set(0, -0.26, 0); elbowR.add(handR);
-  const h = { root, torso: spine, armL, armR, elbowL, elbowR, handL, handR, legL, legR, kneeL, kneeR, face, lodFar: false };
-  h.setLod = far => { if (far === h.lodFar) return; h.lodFar = far; meshHi.visible = !far; meshLo.visible = far; face.visible = !far; };
+  const h = { root, torso: spine, armL, armR, elbowL, elbowR, handL, handR, legL, legR, kneeL, kneeR, face, detailMesh: attMesh, lodFar: false, shadowMesh: null, rigged: true };
+  h.setLod = far => {
+    if (far === h.lodFar) return;
+    h.lodFar = far;
+    meshHi.visible = !far; meshLo.visible = far;
+    face.visible = !far; attMesh.visible = !far;
+    meshHi.castShadow = false; meshLo.castShadow = false; attMesh.castShadow = false;
+    if (h.shadowMesh) h.shadowMesh.visible = !far;
+  };
   return h;
 }
 // жёсткие детали на корпусе (в координатах мира bind-позы)
@@ -1967,6 +2143,19 @@ function bodyAttachments(S, V) {
     const under = T.under || 0xf0f0f0;
     p.push(part(lathe([[0.158 * sw * hw, 0.795], [0.185 * sw * hw, 0.8], [0.185 * sw * hw, 0.87], [0.17 * sw * hw, 0.875]], 22), darken(topC, 0.78), 0, 0, 0, 1, 1, zs),
       part(BOX(0.012, 0.58, 0.01), 0x1b1b1b, 0, 1.1, V.chestD + 0.004), part(SPH(0.085, 12, 8), under, 0, 1.38, 0.075, 1.0, 0.6, 0.7), part(CYL(0.08, 0.1, 0.05, 14), darken(topC, 0.8), 0, 1.44, 0.0, 1, 1, 0.9));
+    // Молния, швы и карманы на куртке — мелкие детали объединяются в один меш.
+    if (tt === 'jacket') {
+      const accent = A.accent || 0xc3b89a;
+      p.push(part(BOX(0.008, 0.48, 0.008), accent, 0, 1.12, V.chestD + 0.019));
+      // аккуратные плечевые швы и контрастные детали бомбера
+      p.push(part(BOX(0.012, 0.22, 0.012), darken(topC, 0.62), -0.17, 1.33, 0.065), part(BOX(0.012, 0.22, 0.012), darken(topC, 0.62), 0.17, 1.33, 0.065));
+      p.push(part(BOX(0.07, 0.018, 0.012), accent, -0.105, 1.29, V.chestD + 0.022), part(BOX(0.07, 0.018, 0.012), accent, 0.105, 1.29, V.chestD + 0.022));
+      if (A.patch) p.push(part(BOX(0.055, 0.065, 0.012), A.patch, 0.118, 1.19, V.chestD + 0.022), part(BOX(0.032, 0.006, 0.014), 0xf0dfb0, 0.118, 1.19, V.chestD + 0.03));
+      for (const side of [-1, 1]) {
+        p.push(part(BOX(0.075, 0.095, 0.012), darken(topC, 0.72), side * 0.105, 1.02, V.chestD + 0.017));
+        p.push(part(BOX(0.078, 0.012, 0.014), mixHex(topC, 0xffffff, 0.24), side * 0.105, 0.965, V.chestD + 0.02));
+      }
+    }
   }
   if (tt === 'coat') p.push(part(lathe([[0.17 * sw * hw, 0.5], [0.23 * sw * hw, 0.52], [0.215 * sw * hw, 0.78], [0.18 * sw * hw, 0.86]], 22), topC, 0, 0, 0, 1, 1, 0.66));
   if (tt === 'dress' || Bt.type === 'skirt') {
@@ -2000,7 +2189,8 @@ function bodyAttachments(S, V) {
     p.push(part(TOR(0.027, 0.0028, 6, 16), 0x15151a, -0.035, HC + 0.012, 0.1, 1.2, 1, 1), part(TOR(0.027, 0.0028, 6, 16), 0x15151a, 0.035, HC + 0.012, 0.1, 1.2, 1, 1), part(BOX(0.03, 0.004, 0.004), 0x15151a, 0, HC + 0.018, 0.103),
       part(BOX(0.004, 0.004, 0.1), 0x15151a, -0.09, HC + 0.014, 0.05), part(BOX(0.004, 0.004, 0.1), 0x15151a, 0.09, HC + 0.014, 0.05));
   }
-  if (A.backpack) p.push(part(SPH(0.13, 12, 8), A.backpack, 0, 1.14, -0.19, 1.0, 1.35, 0.62), part(BOX(0.025, 0.4, 0.015), darken(A.backpack, 0.7), -0.1, 1.2, 0.0), part(BOX(0.025, 0.4, 0.015), darken(A.backpack, 0.7), 0.1, 1.2, 0.0));
+  if (A.backpack) p.push(part(SPH(0.13, 12, 8), A.backpack, 0, 1.14, -0.19, 1.0, 1.35, 0.62), part(BOX(0.025, 0.4, 0.015), darken(A.backpack, 0.7), -0.1, 1.2, 0.0), part(BOX(0.025, 0.4, 0.015), darken(A.backpack, 0.7), 0.1, 1.2, 0.0),
+    part(BOX(0.035, 0.44, 0.025), darken(A.backpack, 0.72), -0.145, 1.18, 0.095, 1, 1, 1, -0.12), part(BOX(0.035, 0.44, 0.025), darken(A.backpack, 0.72), 0.145, 1.18, 0.095, 1, 1, 1, 0.12));
   if (A.watch) { /* часы - небольшой браслет на левом предплечье рисуется цветом, пропускаем */ }
   return p;
 }
@@ -2281,9 +2471,15 @@ for (let i = 0; i < 4; i++) {
 }
 function updateHeadlights() {
   const night = ENV.night;
-  const cand = vehicles.filter(v => !v.dead).sort((a, b) => (a.x - pl.x) ** 2 + (a.z - pl.z) ** 2 - ((b.x - pl.x) ** 2 + (b.z - pl.z) ** 2));
+  let first = null, second = null, d1 = Infinity, d2 = Infinity;
+  for (const v of vehicles) {
+    if (v.dead) continue;
+    const dx = v.x - pl.x, dz = v.z - pl.z, d = dx * dx + dz * dz;
+    if (d < d1) { second = first; d2 = d1; first = v; d1 = d; }
+    else if (d < d2) { second = v; d2 = d; }
+  }
   for (let k = 0; k < 2; k++) {
-    const v = cand[k];
+    const v = k === 0 ? first : second;
     for (let side = 0; side < 2; side++) {
       const h = headSpots[k * 2 + side];
       if (v && night > 0.35) {
@@ -2533,9 +2729,20 @@ function clearDist(v, ang, len) {
   return (HIT.kind === 'wall' || HIT.kind === 'veh') ? HIT.t : len;
 }
 function copControl(v, dt) {
-  const c = v.cop, P = plTarget();
+  const c = v.cop, actual = plTarget();
   const sh = Math.sin(v.heading), ch = Math.cos(v.heading);
   const vf = v.vx * sh + v.vz * ch, sp = Math.hypot(v.vx, v.vz);
+  const actualD = hyp(actual.x - v.x, actual.z - v.z);
+  c.sightTimer = (c.sightTimer || 0) - dt;
+  if (c.sightTimer <= 0) {
+    c.canSeePlayer = actualD < 140 && policeHasSight(v.x, v.y + 1.35, v.z, actual.x, pl.y + 1.0, actual.z, v);
+    c.sightTimer = 0.2;
+  }
+  const canSee = !!c.canSeePlayer;
+  if (canSee) { c.lastX = actual.x; c.lastZ = actual.z; c.lastSeenT = 0; policeIntel.x = actual.x; policeIntel.z = actual.z; policeIntel.age = 0; }
+  else c.lastSeenT = (c.lastSeenT || 0) + dt;
+  if (!Number.isFinite(c.lastX) && policeIntel.age < 60) { c.lastX = policeIntel.x; c.lastZ = policeIntel.z; c.lastSeenT = policeIntel.age; }
+  const P = canSee || !Number.isFinite(c.lastX) ? actual : { x: c.lastX, z: c.lastZ };
   const dP = hyp(P.x - v.x, P.z - v.z);
   if (c.parked) { v.throttle = 0; v.steer = 0; v.hand = 1; return; }
   // прибытие
@@ -2626,7 +2833,7 @@ function spawnCopCar(kind) {
   if (kind === 'cop') {
     const sp = stationSpawnPoint(); if (!sp) return null;
     const v = createVehicle('sedan', 0x16224a, sp.x, sp.z, sp.heading, 'cop', { police: true });
-    v.ai = null; v.cop = { kind, parked: false, node: null, D: null, gt: 0, t: 0, stuckT: 0, stuckN: 0, rev: 0, revSteer: 1 };
+    v.ai = null; v.cop = { kind, parked: false, node: null, D: null, gt: 0, t: 0, stuckT: 0, stuckN: 0, rev: 0, revSteer: 1, lastX: policeIntel.age < 60 ? policeIntel.x : NaN, lastZ: policeIntel.age < 60 ? policeIntel.z : NaN, lastSeenT: policeIntel.age };
     vehicles.push(v); scene.add(v.group); copCars.push(v); return v;
   }
   const P = plTarget();
@@ -2644,7 +2851,7 @@ function spawnCopCar(kind) {
   const hd = Math.atan2(P.x - best.x, P.z - best.z);
   const heading = best.horiz ? (P.x > best.x ? Math.PI / 2 : -Math.PI / 2) : (P.z > best.z ? 0 : Math.PI);
   const v = kind === 'gang' ? createVehicle(Math.random() < 0.5 ? 'sports' : 'sedan', 0x4a0c10, best.x, best.z, heading, 'gang', {}) : createVehicle('sedan', 0x16224a, best.x, best.z, heading, 'cop', { police: true });
-  v.ai = null; v.cop = { kind, parked: false, node: null, D: null, gt: 0, t: 0, stuckT: 0, stuckN: 0, rev: 0, revSteer: 1 };
+  v.ai = null; v.cop = { kind, parked: false, node: null, D: null, gt: 0, t: 0, stuckT: 0, stuckN: 0, rev: 0, revSteer: 1, lastX: policeIntel.age < 60 ? policeIntel.x : NaN, lastZ: policeIntel.age < 60 ? policeIntel.z : NaN, lastSeenT: policeIntel.age };
   v.vx = Math.sin(heading) * 6; v.vz = Math.cos(heading) * 6;
   vehicles.push(v); scene.add(v.group); if (kind === 'gang') gangCars.push(v); else copCars.push(v);
   return v;
@@ -2715,11 +2922,12 @@ let yaw = Math.PI * 0.25, pitch = 0.25, idleMouse = 0;
 // Усман: смуглый, чёрные волосы, борода, яркая оранжевая куртка-бомбер, белая футболка, цепочка, чёрные джинсы, белые кроссовки
 const me = createHuman({
   // Усман: бывший студент, 23 года, уставший взгляд, щетина, растрёпанные волосы; потёртая куртка, серая толстовка, рюкзак с универа
-  female: false, skin: 0xb98058, hairColor: 0x0b0908, hairStyle: 'curly', brow: 0, beard: true, build: 1.0,
-  top: { type: 'jacket', color: 0x3f4a36, color2: 0x2a3224, under: 0x8a8d92 }, bottom: { type: 'jeans', color: 0x2a3140 },
-  shoe: { type: 'sneaker', color: 0x7a7a80, sole: 0xb8b8b0 }, acc: { backpack: 0xd0661c, belt: false, watch: false }
+  female: false, skin: 0xb98058, hairColor: 0x0b0908, hairStyle: 'curly', brow: 0, beard: true, beardColor: 0x17110d, build: 1.04,
+  top: { type: 'jacket', color: 0x252b35, color2: 0x111820, under: 0x171d25 }, bottom: { type: 'jeans', color: 0x1c2633 },
+  shoe: { type: 'sneaker', color: 0xd5d9de, sole: 0x30343a }, acc: { backpack: 0x202832, belt: false, watch: true, chain: true, accent: 0xd66a35, patch: 0x9d5436 }
 });
 scene.add(me.root);
+const heroShadow = new THREE.Mesh(BLOB_GEO, BLOB_MAT); heroShadow.rotation.x = -Math.PI / 2; heroShadow.position.y = 0.045; heroShadow.renderOrder = 1; me.root.add(heroShadow);
 const guns = WEAPONS.map((w, i) => { const g = buildGun(i); me.handL.add(g); return g; }); // оружие в правой руке персонажа (локальный -x), камера - через это же плечо
 const key = new Set();
 const mouse = { l: false, r: false, click: false };
@@ -2737,7 +2945,7 @@ function hurtPlayer(a) {
 }
 function respawnPlayer() {
   pl.dead = false; pl.ship = null; pl.swimT = 0; pl.hp = 100; pl.invuln = 3; if (pl.dpos) { pl.x = Math.min(pl.dpos.x, 297); pl.z = pl.dpos.z; pl.y = groundY(pl.x, pl.z) + 0.1; } else { pl.x = 8.5; pl.z = 8.5; pl.y = CURB; } pl.vx = pl.vz = pl.vy = 0; pl.reload = 0;
-  me.root.rotation.set(0, pl.heading, 0); notify('Возрождение', 1.5);
+  me.visualY = pl.y; me.root.position.set(pl.x, pl.y, pl.z); me.root.rotation.set(0, pl.heading, 0); notify('Возрождение', 1.5);
 }
 function selectWeapon(i) {
   if (i === pl.w || pl.inVeh) return;
@@ -2862,12 +3070,13 @@ function exitVehicle(force) {
   }
   if (!placed) { pl.x = v.x + ch * 2.2; pl.z = v.z - sh * 2.2; }
   pl.y = groundY(pl.x, pl.z); pl.heading = v.heading; v.driver = null; v.throttle = 0; v.steer = 0;
-  pl.inVeh = null; me.root.visible = true; me.root.rotation.set(0, pl.heading, 0);
+  pl.inVeh = null; me.visualY = pl.y; me.root.visible = true; me.root.position.set(pl.x, pl.y, pl.z); me.root.rotation.set(0, pl.heading, 0);
   engineSound(false, 0, 0); hornSound(false);
 }
 
 // ---- движение игрока и управление машиной
 let smoothSteer = 0;
+let jumpBuffer = 0;
 function updatePlayer(dt) {
   if (pl.dead) { pl.deadT -= dt; if (pl.deadT <= 0) respawnPlayer(); return; }
   pl.regenT -= dt; if (pl.regenT <= 0 && pl.hp < 100) pl.hp = Math.min(100, pl.hp + 4 * dt);
@@ -2890,16 +3099,22 @@ function updatePlayer(dt) {
   const sprint = isDown('ShiftLeft') && f > 0 && !pl.aiming && pl.reload <= 0 && !mouse.l;
   let spd = sprint ? 6.4 : pl.aiming ? 2.1 : (pl.armed > 0 ? 3.0 : 3.5);
   if (pl.swim) spd = 2.0;
-  const k = pl.ground ? 11 : 2.2;
-  pl.vx = damp(pl.vx, wx * spd, k, dt); pl.vz = damp(pl.vz, wz * spd, k, dt);
+  // Разгон и торможение разнесены: отпускание клавиш даёт короткий, контролируемый выбег.
+  const accel = pl.ground ? (wl > 0 ? 13.5 : 17.5) : 2.8;
+  pl.vx = damp(pl.vx, wx * spd, accel, dt); pl.vz = damp(pl.vz, wz * spd, accel, dt);
   pl.speed = Math.hypot(pl.vx, pl.vz);
-  if (pl.ground && !pl.swim && isDown('Space')) { pl.vy = 6.6; pl.ground = false; }
+  jumpBuffer = Math.max(0, jumpBuffer - dt);
+  if (pl.ground && !pl.swim && jumpBuffer > 0) { pl.vy = 6.6; pl.ground = false; jumpBuffer = 0; }
   pl.vy -= 19 * dt; pl.y += pl.vy * dt;
   let gy = groundY(pl.x, pl.z);
   if (pl.ship) gy = pl.ship.g.position.y + pl.ship.deckH;
   if (pl.y <= gy) { pl.y = gy; pl.vy = 0; pl.ground = true; } else if (pl.y > gy + 0.05) pl.ground = false;
   const q = { x: pl.x + pl.vx * dt, z: pl.z + pl.vz * dt };
-  resolveStatic(q, 0.38);
+  const wallHit = resolveStatic(q, 0.38);
+  if (wallHit.hit) {
+    const vn = pl.vx * wallHit.nx + pl.vz * wallHit.nz;
+    if (vn < 0) { pl.vx -= wallHit.nx * vn; pl.vz -= wallHit.nz * vn; }
+  }
   // машины - твёрдые
   for (const o of vehicles) {
     if (Math.abs(o.x - q.x) > 4.5 || Math.abs(o.z - q.z) > 4.5) continue;
@@ -2907,13 +3122,17 @@ function updatePlayer(dt) {
     for (let i = 0; i < 3; i++) {
       const c = _vc[i], dx = q.x - c.x, dz = q.z - c.z, d = Math.hypot(dx, dz), rr = c.r + 0.38;
       if (d < rr && d > 1e-4) {
-        q.x += dx / d * (rr - d); q.z += dz / d * (rr - d);
+        const nx = dx / d, nz = dz / d;
+        q.x += nx * (rr - d); q.z += nz * (rr - d);
+        const vn = pl.vx * nx + pl.vz * nz;
+        if (vn < 0) { pl.vx -= nx * vn; pl.vz -= nz * vn; }
         const sp = Math.hypot(o.vx, o.vz);
         if (sp > 3.5 && !o.dead) { hurtPlayer((sp - 2.5) * 5); pl.vx += o.vx * 0.5; pl.vz += o.vz * 0.5; SND.thud(0.8); }
       }
     }
   }
   pl.x = q.x; pl.z = q.z;
+  pl.speed = Math.hypot(pl.vx, pl.vz);
   // поворот тела
   if (pl.aiming || pl.armed > 0 || mouse.l) pl.heading = dampAngle(pl.heading, yaw, 16, dt);
   else if (wl > 0) pl.heading = dampAngle(pl.heading, Math.atan2(wx, wz), 11, dt);
@@ -2936,36 +3155,64 @@ function updatePlayer(dt) {
 function animatePlayer(dt) {
   if (pl.dead || pl.inVeh) return;
   const r = me.root;
-  r.position.set(pl.x, pl.y, pl.z); r.rotation.set(0, pl.heading, 0);
-  const moving = pl.speed > 0.4 && pl.ground;
-  pl.phase += dt * pl.speed * 2.5;
-  const amp = clamp(pl.speed / 6, 0, 1) * 0.75 + (pl.speed > 0.4 ? 0.15 : 0);
-  const s = Math.sin(pl.phase) * amp;
-  me.legL.rotation.x = damp(me.legL.rotation.x, pl.ground ? s : -0.5, 18, dt);
-  me.legR.rotation.x = damp(me.legR.rotation.x, pl.ground ? -s : 0.4, 18, dt);
-  me.torso.position.y = moving ? Math.abs(Math.sin(pl.phase)) * 0.035 : Math.sin(performance.now() / 700) * 0.006;
-  const raised = pl.armed > 0 && pl.reload <= 0.35 * WEAPONS[pl.w].reload + 0.0 ? true : pl.armed > 0;
-  guns.forEach((g, i) => { g.visible = pl.armed > 0 && i === pl.w; });
+  const knee0L = me.kneeL.rotation.x, knee0R = me.kneeR.rotation.x;
+  // Сглаживаем только небольшую высоту шага/бордюра; прыжок остаётся физическим.
+  me.visualY = pl.ground ? damp(me.visualY === undefined ? pl.y : me.visualY, pl.y, 34, dt) : pl.y;
+  r.position.set(pl.x, me.visualY, pl.z);
+  r.rotation.set(0, pl.heading, 0);
+
+  const moving = pl.speed > 0.18 && pl.ground;
+  const run = isDown('ShiftLeft') && moving && pl.speed > 4.2;
+  pl.animMove = damp(pl.animMove || 0, moving ? clamp(pl.speed / (run ? 6.4 : 3.5), 0, 1) : 0, moving ? 10 : 14, dt);
+  // Фаза зависит от фактического пройденного расстояния, а не от частоты кадров.
+  if (moving) pl.phase += pl.speed * dt * 2.35;
+  const gait = pl.animMove;
+  const stride = Math.sin(pl.phase);
+  const liftL = Math.max(0, Math.cos(pl.phase));
+  const liftR = Math.max(0, -Math.cos(pl.phase));
+  const amp = (run ? 0.78 : 0.56) * gait;
+  const legL = stride * amp, legR = -stride * amp;
+
+  me.legL.rotation.x = damp(me.legL.rotation.x, pl.ground ? legL : -0.32, 18, dt);
+  me.legR.rotation.x = damp(me.legR.rotation.x, pl.ground ? legR : 0.28, 18, dt);
+
+  const raised = pl.armed > 0;
+  guns.forEach((g, i) => { g.visible = raised && i === pl.w; });
   const reloading = pl.reload > 0;
-  const GA = me.armL, SA = me.armR; // GA держит оружие, SA поддерживает
+  const GA = me.armL, SA = me.armR;
   if (raised && !reloading) {
     const dlt = clamp(pitch, -0.6, 1.0);
-    GA.rotation.x = damp(GA.rotation.x, -Math.PI / 2 + dlt * 0.95 - pl.kick * 0.25, 28, dt);
-    SA.rotation.x = damp(SA.rotation.x, -1.35 + dlt * 0.95 - pl.kick * 0.18, 22, dt);
-    GA.rotation.z = damp(GA.rotation.z, 0.04, 14, dt); SA.rotation.z = damp(SA.rotation.z, pl.w === 0 ? -0.2 : -0.62, 14, dt);
-    me.torso.rotation.y = 0;
+    GA.rotation.x = damp(GA.rotation.x, -Math.PI / 2 + dlt * 0.95 - pl.kick * 0.25, 22, dt);
+    SA.rotation.x = damp(SA.rotation.x, -1.35 + dlt * 0.95 - pl.kick * 0.18, 20, dt);
+    GA.rotation.z = damp(GA.rotation.z, -ARM_ANG + 0.04, 14, dt);
+    SA.rotation.z = damp(SA.rotation.z, ARM_ANG + (pl.w === 0 ? -0.2 : -0.62), 14, dt);
   } else if (reloading) {
-    GA.rotation.x = damp(GA.rotation.x, -0.9, 10, dt); SA.rotation.x = damp(SA.rotation.x, -1.0 + Math.sin(performance.now() / 90) * 0.15, 10, dt);
-    SA.rotation.z = damp(SA.rotation.z, -0.75, 10, dt); GA.rotation.z = damp(GA.rotation.z, 0.1, 10, dt);
+    GA.rotation.x = damp(GA.rotation.x, -0.9, 10, dt);
+    SA.rotation.x = damp(SA.rotation.x, -0.98 + Math.sin(pl.phase * 0.65) * 0.06, 10, dt);
+    SA.rotation.z = damp(SA.rotation.z, ARM_ANG - 0.75, 10, dt);
+    GA.rotation.z = damp(GA.rotation.z, -ARM_ANG + 0.1, 10, dt);
   } else {
-    GA.rotation.x = damp(GA.rotation.x, -s * 0.9, 14, dt); SA.rotation.x = damp(SA.rotation.x, s * 0.9, 14, dt);
-    SA.rotation.z = damp(SA.rotation.z, -0.04, 12, dt); GA.rotation.z = damp(GA.rotation.z, 0.04, 12, dt);
+    GA.rotation.x = damp(GA.rotation.x, -legR * 0.78, 13, dt);
+    SA.rotation.x = damp(SA.rotation.x, -legL * 0.78, 13, dt);
+    GA.rotation.z = damp(GA.rotation.z, -ARM_ANG + 0.04, 12, dt);
+    SA.rotation.z = damp(SA.rotation.z, ARM_ANG - 0.04, 12, dt);
   }
   limbBend(me);
-  if (raised && !reloading) { me.elbowL.rotation.x = -0.1 - pl.kick * 0.1; me.elbowR.rotation.x = -(pl.w === 0 ? 0.25 : 0.5); }
-  else if (reloading) { me.elbowL.rotation.x = -0.7; me.elbowR.rotation.x = -1.0; }
-  // наклон корпуса при беге
-  me.torso.rotation.x = damp(me.torso.rotation.x, pl.speed > 5 ? 0.18 : 0, 8, dt);
+  me.kneeL.rotation.x = damp(knee0L, pl.ground ? liftL * (run ? 0.72 : 0.48) * gait : 0.16, 20, dt);
+  me.kneeR.rotation.x = damp(knee0R, pl.ground ? liftR * (run ? 0.72 : 0.48) * gait : 0.16, 20, dt);
+  if (raised && !reloading) {
+    me.elbowL.rotation.x = -0.12 - pl.kick * 0.1;
+    me.elbowR.rotation.x = -(pl.w === 0 ? 0.28 : 0.52);
+  } else if (reloading) {
+    me.elbowL.rotation.x = damp(me.elbowL.rotation.x, -0.7, 12, dt);
+    me.elbowR.rotation.x = damp(me.elbowR.rotation.x, -1.0, 12, dt);
+  }
+  // Корпус реагирует на бег и поворот, дыхание едва заметно в покое.
+  me.torso.position.y = damp(me.torso.position.y, moving ? Math.abs(Math.sin(pl.phase * 2)) * (run ? 0.018 : 0.012) : Math.sin(performance.now() / 900) * 0.003, 12, dt);
+  me.torso.rotation.x = damp(me.torso.rotation.x, run ? 0.14 : (pl.aiming ? -0.025 : 0), 9, dt);
+  const turnRate = angDiff(pl.heading, me.lastHeading === undefined ? pl.heading : me.lastHeading) / Math.max(dt, 1e-4);
+  me.torso.rotation.z = damp(me.torso.rotation.z, clamp(-turnRate * 0.018, -0.07, 0.07), 10, dt);
+  me.lastHeading = pl.heading;
 }
 
 // ============================================================ камера
@@ -2985,7 +3232,7 @@ function updateCamera(dt) {
     wantDist = aim ? 2.3 : (pl.speed > 5 ? 4.7 : 4.0); wantFov = aim ? 48 : (pl.speed > 5 ? 76 : 68); wantShoulder = aim ? 0.6 : 0.25;
   }
   const kk = v ? 12 : 26;
-  if (v) { camTX = damp(camTX, tx, kk, dt); camTZ = damp(camTZ, tz, kk, dt); } else { camTX = tx; camTZ = tz; }
+  camTX = damp(camTX, tx, v ? kk : 20, dt); camTZ = damp(camTZ, tz, v ? kk : 20, dt);
   camTY = damp(camTY, ty, 14, dt);
   if (hyp(camTX - tx, camTZ - tz) > 6) { camTX = tx; camTY = ty; camTZ = tz; }
   distK = damp(distK, wantDist, 9, dt); shoulderK = damp(shoulderK, wantShoulder, 10, dt);
@@ -3001,12 +3248,12 @@ function updateCamera(dt) {
   camDist = dist;
   let px = fx - dx * dist, py = fy - dy * dist, pz = fz - dz * dist;
   if (py < 0.35) py = 0.35;
-  const sk = shake * shake;
-  const nx = (Math.random() - 0.5) * sk * 0.25, ny = (Math.random() - 0.5) * sk * 0.25;
+  const sk = shake * shake, st = gameTime;
+  const nx = (Math.sin(st * 7.2) * 0.65 + Math.sin(st * 4.1 + 0.8) * 0.35) * sk * 0.018;
+  const ny = (Math.sin(st * 6.0 + 1.4) * 0.65 + Math.sin(st * 3.6) * 0.35) * sk * 0.014;
   camera.position.set(px + nx, py + ny, pz);
   cam.x = px; cam.y = py; cam.z = pz;
-  camera.lookAt(px + dx * 10 + nx * 4, py + dy * 10 + ny * 4, pz + dz * 10);
-  camera.rotateZ((Math.random() - 0.5) * sk * 0.03);
+  camera.lookAt(px + dx * 10, py + dy * 10, pz + dz * 10);
   camera.fov = camFov; camera.updateProjectionMatrix();
 }
 
@@ -3659,14 +3906,15 @@ function stationSpawnPoint() {
   return null;
 }
 // ============================================================ Миссия 1: «Груз»
-const M = { phase: 0, enemies: [], van: null, w1: false, w2: false, pickup: null, t: 0, failT: 0, doneT: 0 };
+const M = { phase: 0, enemies: [], van: null, w1: false, w2: false, pickup: null, t: 0, failT: 0, doneT: 0, lastEnemies: 0, clearNotified: false };
 pl.money = 0; pl.invuln = 0;
 const MSTART = { x: 286, z: -50 }, MDEST = { x: -150, z: -150 };
 const story = { active: false, pages: [], i: 0, after: null };
 const STORY_PROLOGUE = [
-  ['ПРОЛОГ', 'Усман — когда-то перспективный молодой человек с огромным потенциалом. Три года в университете, а затем он всё бросил: не нашёл в учёбе ни смысла, ни своего места в жизни.'],
-  ['ПРОЛОГ', 'Теперь он возит контрабанду через порт Усман-Сити. Работа грязная, будущего у неё нет. Усман разочаровался и в жизни, и в самой идее успеха, но продолжает — другого пути он уже не видит.'],
-  ['МИССИЯ 1: «ГРУЗ»', 'Забери товар в порту и довези его на другой конец города. Конкуренты уже вышли на твой след — с ними придётся разобраться.']
+  ['УСМАН СИТИ', 'Порт просыпается раньше города. Между контейнерами уже гудят погрузчики, а над водой медленно поднимается солнце. Здесь никто не задаёт лишних вопросов — если платят вовремя.'],
+  ['ПРОЛОГ', 'Усман когда-то учился в университете и строил большие планы. Но три года спустя он бросил учёбу: не нашёл ни своего дела, ни ответа на вопрос, что делать дальше.'],
+  ['ПРОЛОГ', 'Теперь он перевозит чужой груз через город. Работа рискованная, но сегодня обещали хороший расчёт. Заказчик предупредил только об одном: конкуренты тоже узнали о перевозке.'],
+  ['МИССИЯ 1: «ГРУЗ»', 'Найди тёмно-синий фургон у контейнерной площадки, забери груз и доставь его к точке передачи на западе города. Не разбей машину и не задерживайся: за тобой могут выехать в любой момент.']
 ];
 function showStory(pages, after) { story.active = true; story.pages = pages; story.i = 0; story.after = after || null; key.clear(); mouse.l = mouse.r = false; pl.vx = pl.vz = 0; pl.invuln = 999; renderStory(); }
 function renderStory() {
@@ -3682,9 +3930,21 @@ function storyNext() {
 // маяк
 const beaconMat = new THREE.MeshBasicMaterial({ color: 0xffd030, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide });
 const beacon = new THREE.Group();
-{ const c = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 70, 24, 1, true), beaconMat); c.position.y = 35; beacon.add(c);
-  const r = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 0.15, 32), new THREE.MeshBasicMaterial({ color: 0xffd030, transparent: true, opacity: 0.55 })); r.position.y = 0.1; beacon.add(r); }
+{ const c = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 46, 24, 1, true), beaconMat); c.position.y = 23; beacon.add(c);
+  const r = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 0.15, 32), new THREE.MeshBasicMaterial({ color: 0xffd030, transparent: true, opacity: 0.55 })); r.position.y = 0.1; beacon.add(r);
+  const r2 = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.11, 8, 40), new THREE.MeshBasicMaterial({ color: 0xffdf70, transparent: true, opacity: 0.8 })); r2.rotation.x = Math.PI / 2; r2.position.y = 0.22; beacon.add(r2); }
 scene.add(beacon); beacon.visible = false;
+// Светящаяся площадка передачи груза, видимая только во время активной миссии.
+const deliveryZone = new THREE.Group();
+const deliveryPad = new THREE.Mesh(new THREE.CircleGeometry(7.2, 48), new THREE.MeshBasicMaterial({ color: 0xe5a51b, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide }));
+deliveryPad.rotation.x = -Math.PI / 2; deliveryPad.position.y = 0.045; deliveryZone.add(deliveryPad);
+const deliveryRing = new THREE.Mesh(new THREE.TorusGeometry(7.2, 0.16, 8, 56), new THREE.MeshBasicMaterial({ color: 0xffca38, transparent: true, opacity: 0.92 }));
+deliveryRing.rotation.x = Math.PI / 2; deliveryRing.position.y = 0.14; deliveryZone.add(deliveryRing);
+for (let i = 0; i < 8; i++) {
+  const a = i / 8 * TAU, mark = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 0.28), new THREE.MeshBasicMaterial({ color: 0xffe08a }));
+  mark.position.set(Math.cos(a) * 7.2, 0.09, Math.sin(a) * 7.2); mark.rotation.y = -a; deliveryZone.add(mark);
+}
+deliveryZone.position.set(MDEST.x, 0, MDEST.z); deliveryZone.visible = false; scene.add(deliveryZone);
 const OBJ = { pt: null, text: '' };
 let _objShown = '';
 function setObjText(el, t) { if (t !== _objShown) { _objShown = t; el.textContent = t; } }
@@ -3695,10 +3955,31 @@ function updateArrow() {
   const d = Math.round(Math.hypot(bx, bz) / 10) * 10; if (a.lastElementChild.textContent !== d + ' м') a.lastElementChild.textContent = d + ' м';
 }
 function setObjective(text, pt) { OBJ.text = text; OBJ.pt = pt; if (pt) { beacon.visible = true; beacon.position.set(pt.x, groundY(pt.x, pt.z), pt.z); } else beacon.visible = false; }
+const missionStripeMat = new THREE.MeshStandardMaterial({ color: 0xe4b33c, roughness: 0.72, metalness: 0.12 });
+const missionStripeGeo = new THREE.BoxGeometry(0.025, 0.075, 2.45);
+const missionDecalCanvas = makeCanvas(256, 64);
+{
+  const g = missionDecalCanvas.getContext('2d');
+  g.fillStyle = '#182333'; g.fillRect(0, 0, 256, 64);
+  g.fillStyle = '#f2d07a'; g.font = 'bold 26px Arial'; g.textAlign = 'center'; g.fillText('CARGO  •  01', 128, 40);
+}
+const missionDecalMat = new THREE.MeshBasicMaterial({ map: canvasTex(missionDecalCanvas, false), transparent: true, side: THREE.DoubleSide });
+const missionDecalGeo = new THREE.PlaneGeometry(1.35, 0.34);
+function addMissionVanDetails(v) {
+  for (const side of [-1, 1]) {
+    const stripe = new THREE.Mesh(missionStripeGeo, missionStripeMat);
+    stripe.position.set(side * (v.W / 2 + 0.012), 0.43, -0.02); v.group.add(stripe);
+    const decal = new THREE.Mesh(missionDecalGeo, missionDecalMat);
+    decal.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+    decal.position.set(side * (v.W / 2 + 0.018), 0.82, -0.05); v.group.add(decal);
+  }
+}
 function spawnMissionVan() {
   if (M.van) { removeVehicle(M.van); M.van = null; }
   const v = createVehicle('van', 0x2b3a55, 268, MSTART.z, -Math.PI / 2, 'mission', {});
-  vehicles.push(v); scene.add(v.group); M.van = v; v.missionVan = true; return v;
+  vehicles.push(v); scene.add(v.group); M.van = v; v.missionVan = true;
+  addMissionVanDetails(v);
+  return v;
 }
 function clearEnemies() {
   for (const p of M.enemies) removePedNow(p); M.enemies.length = 0;
@@ -3711,10 +3992,12 @@ function startMission() {
   return true;
 }
 function beginPhase1() {
-  M.phase = 1; M.w1 = M.w2 = false; clearEnemies();
+  M.phase = 1; M.w1 = M.w2 = false; M.lastEnemies = 0; M.clearNotified = false; M.t = 0; clearEnemies();
   const v = spawnMissionVan();
-  setObjective('Заберите фургон с товаром в порту', { x: v.x, z: v.z });
-  notify('Миссия началась: заберите фургон', 3);
+  // Фургон уже получил фирменные полосы и маркировку в spawnMissionVan().
+  setObjective('Заберите отмеченный фургон с грузом', { x: v.x, z: v.z });
+  deliveryZone.visible = false;
+  notify('Связь: фургон у контейнеров. Забирайте его и не стойте на месте.', 4.2);
 }
 function enemiesLeft() {
   let n = 0;
@@ -3724,7 +4007,7 @@ function enemiesLeft() {
 }
 function failMission(msg) {
   M.failT = 3; document.getElementById('fail').style.display = 'block'; document.getElementById('fail').innerHTML = 'ПРОВАЛ<div class="fs">' + msg + '</div>';
-  clearEnemies(); M.phase = 1; M.w1 = M.w2 = false; setObjective('', null);
+  clearEnemies(); M.phase = 1; M.w1 = M.w2 = false; M.clearNotified = false; deliveryZone.visible = false; setObjective('', null);
   if (pl.inVeh) exitVehicle(true);
   const v = spawnMissionVan(); setObjective('Заберите фургон с товаром в порту', { x: v.x, z: v.z });
 }
@@ -3736,7 +4019,9 @@ function updateMission(dt) {
   else failEl.style.display = 'none';
   { const me2 = document.getElementById('money'), mt = '$' + pl.money; if (me2.textContent !== mt) me2.textContent = mt; }
   const ob = document.getElementById('obj');
-  if (M.phase === 0) { beacon.visible = true; beacon.position.set(MSTART.x, groundY(MSTART.x, MSTART.z), MSTART.z); OBJ.pt = MSTART; OBJ.text = ''; }
+  if (M.phase === 0) { beacon.visible = true; beacon.position.set(MSTART.x, groundY(MSTART.x), MSTART.z); OBJ.pt = MSTART; OBJ.text = ''; deliveryZone.visible = false; }
+  if (M.phase === 1) deliveryZone.visible = false;
+  if (M.phase >= 2 && M.phase <= 3) deliveryZone.visible = true;
   if (M.phase === 0 && hyp(pl.x - MSTART.x, pl.z - MSTART.z) < 5 && !pl.inVeh) { const pr = $('prompt'); pr.style.display = 'block'; pr.textContent = 'E - начать миссию «Груз»'; }
   const ph = M.phase; if (ph < 1 || ph > 4) { ob.style.display = ph === 0 ? 'none' : 'none'; return; }
   M.t += dt;
@@ -3746,25 +4031,38 @@ function updateMission(dt) {
   if (ph === 1) {
     OBJ.pt = { x: M.van.x, z: M.van.z }; beacon.position.set(M.van.x, groundY(M.van.x, M.van.z), M.van.z);
     setObjText(ob, 'Цель: заберите фургон с товаром в порту');
-    if (pl.inVeh === M.van) { M.phase = 2; M.pickup = { x: M.van.x, z: M.van.z }; M.t = 0; setObjective('Довезите груз на другой конец города', MDEST); notify('Груз на борту. Езжайте в западную часть города!', 3.5); }
+    if (pl.inVeh === M.van) {
+      M.phase = 2; M.pickup = { x: M.van.x, z: M.van.z }; M.t = 0; M.lastEnemies = 0; M.clearNotified = false;
+      setObjective('Довезите груз к точке передачи', MDEST); deliveryZone.visible = true;
+      notify('Диспетчер: груз принят. Двигайтесь на запад — маршрут отмечен на карте.', 4.0);
+    }
   } else if (ph === 2 || ph === 3) {
     const vanPos = M.van; const dd = hyp(vanPos.x - MDEST.x, vanPos.z - MDEST.z);
     if (!M.w1 && (hyp(vanPos.x - M.pickup.x, vanPos.z - M.pickup.z) > 90 || M.t > 18)) {
-      M.w1 = true; M.phase = 3; spawnCopCar('gang'); spawnCopCar('gang'); notify('Конкуренты сели на хвост! Расправьтесь с ними', 4);
+      M.w1 = true; M.phase = 3; spawnCopCar('gang'); spawnCopCar('gang');
+      notify('Радио: две машины конкурентов идут сзади! Берегите фургон.', 4.2);
     }
     if (!M.w2 && dd < 75 && M.w1) {
-      M.w2 = true;
+      M.w2 = true; M.clearNotified = false;
       for (let k = 0; k < 3; k++) { const p = spawnPed(gangSpec()); p.gang = true; p.hostile = true; p.state = 'fight'; p.x = MDEST.x + rand(-9, 9); p.z = MDEST.z + rand(-9, 9); p.y = groundY(p.x, p.z); p.homeX = p.x; p.homeZ = p.z; p.fireT = rand(0.8, 1.6); p.gun = gunInHand(p.h); p.root.visible = true; M.enemies.push(p); }
-      notify('Засада у места доставки!', 3);
+      notify('Радио: впереди засада у точки передачи. Сначала очистите площадку!', 4.2);
     }
     const left = enemiesLeft();
-    if (M.w1 && left > 0) { setObjText(ob, 'Цель: расправьтесь с конкурентами (осталось ' + left + ')  •  Груз ' + (Math.round(clamp(M.van.hp, 0, 100) / 5) * 5) + '%'); OBJ.pt = null; beacon.visible = false; }
-    else { setObjText(ob, 'Цель: довезите груз на другой конец города  •  Груз ' + (Math.round(clamp(M.van.hp, 0, 100) / 5) * 5) + '%'); OBJ.pt = MDEST; beacon.visible = true; beacon.position.set(MDEST.x, groundY(MDEST.x, MDEST.z), MDEST.z); }
+    if (M.w1 && left > 0) {
+      setObjText(ob, 'Цель: нейтрализуйте конкурентов (' + left + ')  •  Состояние груза ' + (Math.round(clamp(M.van.hp, 0, 100) / 5) * 5) + '%');
+      OBJ.pt = null; beacon.visible = false;
+    } else {
+      if (M.w1 && !M.clearNotified) { M.clearNotified = true; notify('Радио: путь свободен. Доставьте груз в отмеченную зону.', 4.0); }
+      setObjText(ob, 'Цель: доставьте груз  •  Состояние груза ' + (Math.round(clamp(M.van.hp, 0, 100) / 5) * 5) + '%');
+      OBJ.pt = MDEST; beacon.visible = true; beacon.position.set(MDEST.x, groundY(MDEST.x, MDEST.z), MDEST.z);
+    }
+    M.lastEnemies = left;
     if (dd < 9 && pl.inVeh === M.van) {
       if (!M.w1 || left > 0) { if (((M.t * 2) | 0) % 6 === 0) notify('Сначала разберитесь с конкурентами!', 1); }
       else {
-        M.phase = 4; M.doneT = 0; pl.money += 5000; setObjective('', null);
-        showStory([['МИССИЯ ВЫПОЛНЕНА', 'Груз доставлен. Награда: $5000. Деньги в кармане, но Усман всё чаще думает: куда ведёт эта дорога? Город теперь в вашем распоряжении.']], () => { M.phase = 5; ob.style.display = 'none'; clearEnemies(); });
+        M.phase = 4; M.doneT = 0; pl.money += 5000; setObjective('', null); deliveryZone.visible = false;
+        notify('Точка передачи подтвердила приём груза.', 2.5);
+        showStory([['МИССИЯ ВЫПОЛНЕНА', 'Фургон остановился в зоне передачи. Заказчик подтвердил получение груза и перевёл $5000. Первая работа позади, но теперь в городе знают, что Усман снова вышел на маршрут.']], () => { M.phase = 5; ob.style.display = 'none'; clearEnemies(); });
       }
     }
   }
@@ -3787,6 +4085,16 @@ let playing = false, paused = false;
 const AUTOPLAY = new URLSearchParams(location.search).has('autoplay');
 // люди и машины
 for (let i = 0; i < 60; i++) spawnPed();
+// Рабочие порта стоят у контейнерной площадки и оживляют стартовую зону первой миссии.
+for (const [x, z, heading] of [[232.5, -42, Math.PI / 2], [232.5, -58, Math.PI / 2], [282, -34, -Math.PI / 2]]) {
+  const worker = spawnPed({
+    female: false, skin: pick([0xb98058, 0x9b6849, 0xd0a17a]), hairColor: 0x211a16, hairStyle: 'short', brow: 1, beard: Math.random() < 0.5, build: rand(0.98, 1.08),
+    top: { type: 'jacket', color: 0xd48a20, color2: 0x303943, under: 0x343b43 }, bottom: { type: 'trousers', color: 0x303943 },
+    shoe: { type: 'boot', color: 0x202329, sole: 0x111214 }, acc: { cap: 0xe0a12a, backpack: 0x343943, watch: true }
+  });
+  worker.x = x; worker.z = z; worker.y = groundY(x, z); worker.heading = heading; worker.root.position.set(x, worker.y, z); worker.root.rotation.set(0, heading, 0); worker.state = 'idle'; worker.t = 1e6; worker.kind = 1; worker.portWorker = true;
+  worker.homeX = x; worker.homeZ = z; worker.root.visible = true;
+}
 for (let i = 0; i < 6; i++) spawnCop();
 for (const sp of SHOPS) sp.keeper = spawnShopkeeper(sp.kx, sp.kz, Math.PI);
 {
@@ -3800,7 +4108,7 @@ for (const sp of SHOPS) sp.keeper = spawnShopkeeper(sp.kx, sp.kz, Math.PI);
   
   for (let i = 0; i < 14; i++) spawnAiCar(true);
 }
-me.root.position.set(pl.x, pl.y, pl.z); me.root.rotation.y = pl.heading;
+me.visualY = pl.y; me.root.position.set(pl.x, pl.y, pl.z); me.root.rotation.y = pl.heading;
 
 // ---- ввод
 addEventListener('keydown', e => {
@@ -3808,6 +4116,7 @@ addEventListener('keydown', e => {
   if (story.active) { if (e.code === 'Enter' || e.code === 'KeyE' || e.code === 'Space') storyNext(); e.preventDefault(); return; }
   if (talk.active) { if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') talkChoice(+e.code.slice(5)); else if (e.code === 'Escape' || e.code === 'KeyG') closeTalk(); return; }
   key.add(e.code);
+  if (e.code === 'Space' && !pl.inVeh) jumpBuffer = 0.16;
   if (!playing) return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.code)) e.preventDefault();
   switch (e.code) {
@@ -3822,7 +4131,7 @@ addEventListener('keydown', e => {
   }
 });
 addEventListener('keyup', e => { key.delete(e.code); if (e.code === 'KeyH') hornSound(false); });
-addEventListener('blur', () => { key.clear(); mouse.l = mouse.r = false; });
+addEventListener('blur', () => { key.clear(); jumpBuffer = 0; mouse.l = mouse.r = false; });
 canvas.addEventListener('mousedown', e => {
   if (!playing) return;
   if (document.pointerLockElement !== canvas && !lockFailed) lockMouse();
@@ -3850,6 +4159,7 @@ function lockMouse() {
   } catch (e) { lockFailed = true; }
 }
 function startGame() {
+  jumpBuffer = 0; key.clear();
   audioInit(); setVolume(AU.vol);
   $('overlay').style.display = 'none'; playing = true; paused = false; lockMouse();
 }
@@ -3863,7 +4173,7 @@ $('play').addEventListener('click', startGame);
 $('sens').addEventListener('input', e => { sens = e.target.value / 100; });
 $('inv').addEventListener('change', e => { invert = e.target.checked; });
 $('vol').addEventListener('input', e => { AU.vol = e.target.value / 100; setVolume(AU.vol); });
-$('card').querySelector('p').textContent = 'Усман Сити: ты - Усман. Город, порт, корабли. Пешком, на машине, с оружием.';
+$('card').querySelector('p').textContent = 'Усман Сити — открытый город: порт, районы, транспорт и первая сюжетная миссия. Пешком или за рулём.';
 $('help').style.display = 'table'; $('set').style.display = 'flex'; $('play').style.display = 'inline-block';
 
 // ---- постобработка: свечение ярких источников (окна, фары, огни, солнце), сглаживание
@@ -3904,7 +4214,7 @@ function simulate(dt) {
   updateFx(dt); updateUiFx(dt);
 }
 let lastRender = 0, perfT = 0, perfOk = 0, perfN = 0;
-const PR_MAX = Math.min(window.devicePixelRatio || 1, 2);
+const PR_MAX = Math.min(window.devicePixelRatio || 1, 1.5);
 let refMs = 1e9, prevRaf = 0;
 function setRes(r) {
   r = clamp(r, 0.6, PR_MAX); if (Math.abs(r - renderer.getPixelRatio()) < 0.01) return;
