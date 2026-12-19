@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#0b0f14;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#fff;user-select:none}
-  canvas#c{display:block;width:100vw;height:100vh}
+  canvas#c{display:block;width:100vw;height:100vh;filter:saturate(1.32) contrast(1.08) brightness(1.02)}
   .hud{position:fixed;pointer-events:none;text-shadow:0 1px 3px #000,0 0 8px rgba(0,0,0,.6)}
   #stats{left:16px;bottom:16px;width:260px}
   .bar{height:10px;background:rgba(0,0,0,.55);border-radius:6px;overflow:hidden;margin-bottom:8px;border:1px solid rgba(255,255,255,.18)}
@@ -214,7 +214,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 1.2;
 renderer.info.autoReset = true; // статистика рендерера обновляется каждый кадр
 
 const scene = new THREE.Scene();
@@ -606,10 +606,10 @@ function castRay(ox, oy, oz, dx, dy, dz, maxT, skipVeh) {
 
 // ============================================================ материалы и текстуры города
 const PALETTES = [
-  { wall: '#cfc8bb', frame: '#5f5b54' }, { wall: '#aeb9c4', frame: '#3d4652' }, { wall: '#c9a68c', frame: '#4b3a2f' },
-  { wall: '#939fab', frame: '#2c333b' }, { wall: '#d8d3c6', frame: '#6a665c' }, { wall: '#9fae9f', frame: '#364036' },
-  { wall: '#d9c7aa', frame: '#67513d' }, { wall: '#8797a0', frame: '#34434b' }, { wall: '#b7a5a0', frame: '#59454a' },
-  { wall: '#c5c9b9', frame: '#4d5848' }, { wall: '#a9a2c2', frame: '#48405d' }, { wall: '#d5d0ca', frame: '#5a5a60' }
+  { wall: '#e8d2a6', frame: '#6a4a2a' }, { wall: '#d9694b', frame: '#4a2a22' }, { wall: '#5fa4d8', frame: '#23405a' },
+  { wall: '#f0e6c8', frame: '#7a4a2a' }, { wall: '#e8a640', frame: '#5a3a1a' }, { wall: '#7fc08a', frame: '#2a4a34' },
+  { wall: '#c8584a', frame: '#3a2420' }, { wall: '#f2b8b0', frame: '#6a3a3a' }, { wall: '#9ab4e8', frame: '#2c3a5c' },
+  { wall: '#f4efe6', frame: '#44505a' }, { wall: '#b28ad8', frame: '#3e2c5c' }, { wall: '#e8d84a', frame: '#5a5020' }
 ];
 const ROOF_U = 60 / 512, ROOF_V = 1 - 4 / 512, TILE = 24;
 function makeFacade(p) {
@@ -868,14 +868,14 @@ palGeos.forEach((arr, i) => {
 });
 const sidewalkTex = (() => {
   const c = makeCanvas(128, 128), g = c.getContext('2d');
-  g.fillStyle = '#a7a6a2'; g.fillRect(0, 0, 128, 128); noiseFill(g, 128, 128, 20);
+  g.fillStyle = '#c4bfb4'; g.fillRect(0, 0, 128, 128); noiseFill(g, 128, 128, 18);
   g.strokeStyle = 'rgba(60,60,60,.55)'; g.lineWidth = 2; g.strokeRect(1, 1, 126, 126);
   return canvasTex(c);
 })();
 const grassTex = (() => {
   const c = makeCanvas(128, 128), g = c.getContext('2d');
-  g.fillStyle = '#4b7d3a'; g.fillRect(0, 0, 128, 128); noiseFill(g, 128, 128, 40);
-  for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(${40 + Math.random() * 40},${100 + Math.random() * 60},${40},0.5)`; g.fillRect(Math.random() * 128, Math.random() * 128, 2, 4); }
+  g.fillStyle = '#3f9d2c'; g.fillRect(0, 0, 128, 128); noiseFill(g, 128, 128, 34);
+  for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(${40 + Math.random() * 40},${130 + Math.random() * 70},${30},0.55)`; g.fillRect(Math.random() * 128, Math.random() * 128, 2, 4); }
   return canvasTex(c);
 })();
 {
@@ -953,7 +953,7 @@ const dummy = new THREE.Object3D();
       dummy.rotation.set(rng() * 0.18, rng() * TAU, rng() * 0.12);
       dummy.scale.set(t.s * q[3], t.s * q[3] * (0.88 + rng() * 0.22), t.s * q[3]); dummy.updateMatrix();
       const idx = n * 3 + c; crowns.setMatrixAt(idx, dummy.matrix);
-      col.setHSL(0.27 + rng() * 0.055, 0.38 + rng() * 0.22, 0.22 + rng() * 0.12); crowns.setColorAt(idx, col);
+      col.setHSL(0.26 + rng() * 0.07, 0.62 + rng() * 0.25, 0.27 + rng() * 0.12); crowns.setColorAt(idx, col);
     }
   });
   trunks.castShadow = crowns.castShadow = true; scene.add(trunks); scene.add(crowns);
@@ -1008,7 +1008,7 @@ for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffd9a0, 0, 32, 2)
 const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
   uniforms: {
-    uTop: { value: new THREE.Color(0x1e61b5) }, uHor: { value: new THREE.Color(0x4d91d4) },
+    uTop: { value: new THREE.Color(0x0b55d6) }, uHor: { value: new THREE.Color(0x5db3f5) },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(0xffe6bd) }, uNight: { value: 0 }
   },
   vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
@@ -1042,7 +1042,7 @@ scene.add(sun); scene.add(sun.target);
 
 const ENV = { hour: 10, speed: 1, night: 0, day: 1, sx: 0, sy: 1, sz: 0 };
 const cTop = new THREE.Color(), cHor = new THREE.Color();
-const C_DAY_TOP = new THREE.Color(0x1e61b5), C_DAY_HOR = new THREE.Color(0x4d91d4);
+const C_DAY_TOP = new THREE.Color(0x0b55d6), C_DAY_HOR = new THREE.Color(0x5db3f5);
 const C_DUSK_TOP = new THREE.Color(0x172b52), C_DUSK_HOR = new THREE.Color(0xc96338);
 const C_NIGHT_TOP = new THREE.Color(0x020611), C_NIGHT_HOR = new THREE.Color(0x09172d);
 function updateEnvironment(dt, fx, fz) {
@@ -1060,12 +1060,12 @@ function updateEnvironment(dt, fx, fz) {
   skyMat.uniforms.uSunCol.value.setRGB(1, 0.8 - twi * 0.25, 0.55 - twi * 0.3);
   // Стандартный туман Three.js и дымка на дальнем плане выключены.
   if (scene.fog !== null) scene.fog = null;
-  hemi.color.setRGB(lerp(0.08, 0.62, day), lerp(0.11, 0.72, day), lerp(0.22, 0.88, day));
-  hemi.groundColor.setRGB(lerp(0.025, 0.28, day), lerp(0.025, 0.24, day), lerp(0.035, 0.20, day));
-  hemi.intensity = lerp(0.22, 0.64, day);
+  hemi.color.setRGB(lerp(0.08, 0.6, day), lerp(0.11, 0.74, day), lerp(0.22, 1.0, day));
+  hemi.groundColor.setRGB(lerp(0.025, 0.42, day), lerp(0.025, 0.34, day), lerp(0.035, 0.22, day));
+  hemi.intensity = lerp(0.22, 0.9, day);
   const sunUp = sy > 0;
   const k = sunUp ? smooth(0.0, 0.25, sy) : smooth(0.0, 0.25, -sy);
-  sun.intensity = sunUp ? 2.35 * k : 0.34 * k;
+  sun.intensity = sunUp ? 3.1 * k : 0.34 * k;
   if (sunUp) sun.color.setRGB(1, lerp(0.62, 0.95, smooth(0, 0.5, sy)), lerp(0.4, 0.85, smooth(0, 0.5, sy)));
   else sun.color.setRGB(0.55, 0.65, 1.0);
   const dir = sunUp ? [sx, sy, sz] : [-sx, -sy, -sz];
@@ -1658,6 +1658,85 @@ function updatePedShadowInstances() {
 }
 const phoneBodyMat = new THREE.MeshStandardMaterial({ color: 0x11151c, metalness: 0.55, roughness: 0.34 });
 const phoneScreenMat = new THREE.MeshBasicMaterial({ color: 0x7ec9ff, toneMapped: false });
+// ============================================================ реалистичные 3D-модели людей (GLB)
+// Файлы кладутся в папку models/ рядом с index.html:  ped_f1.glb … ped_f4.glb (женщины), ped_m1.glb … ped_m4.glb (мужчины).
+// Подойдут любые персонажи с анимациями (например, из Mixamo: скачать "FBX for Unity"→ конвертировать в GLB, либо готовые GLB с Sketchfab).
+// Если локальных файлов нет, для женщин пробуется «Michelle» из примеров three.js. Не загрузилось — остаются процедурные люди.
+const GLB = { female: [], male: [], cap: 22, used: { female: 0, male: 0 }, loading: false, yaw: 0, height: 1.72 };
+const GLB_LOCAL = { female: ['models/ped_f1.glb', 'models/ped_f2.glb', 'models/ped_f3.glb', 'models/ped_f4.glb'], male: ['models/ped_m1.glb', 'models/ped_m2.glb', 'models/ped_m3.glb', 'models/ped_m4.glb'] };
+const GLB_REMOTE_F = ['https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/Michelle.glb'];
+let _glbLoader = null, _skelClone = null;
+async function glbInit() {
+  if (GLB.loading || new URLSearchParams(location.search).get('glb') === '0') return;
+  GLB.loading = true;
+  try {
+    const [L, U] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js')]);
+    _glbLoader = new L.GLTFLoader(); _skelClone = U.clone;
+  } catch (e) { return; }
+  const load = url => new Promise(res => _glbLoader.load(url, g => res(g), undefined, () => res(null)));
+  const pick1 = (gl, gender) => {
+    if (!gl || !gl.scene) return;
+    const clips = gl.animations || []; if (!clips.length) return;     // без анимаций модель не берём (будет T-поза)
+    const find = re => clips.find(c => re.test(c.name));
+    const walk = find(/walk/i) || clips[0], idle = find(/idle|stand|breath/i) || null, run = find(/run|sprint|jog/i) || walk;
+    const box = new THREE.Box3().setFromObject(gl.scene), hgt = Math.max(0.5, box.max.y - box.min.y);
+    GLB[gender].push({ scene: gl.scene, walk, idle, run, scale: GLB.height / hgt, footY: -box.min.y });
+  };
+  try {
+    for (const g of ['female', 'male']) { const arr = await Promise.all(GLB_LOCAL[g].map(load)); arr.forEach(a => pick1(a, g)); }
+    if (!GLB.female.length) { const arr = await Promise.all(GLB_REMOTE_F.map(load)); arr.forEach(a => pick1(a, 'female')); }
+    if (GLB.female.length || GLB.male.length) upgradePedsToGLB();
+  } catch (e) { console.warn('GLB humans disabled', e); }
+}
+function makeGLBHuman(gender) {
+  const pool = GLB[gender]; if (!pool.length) return null;
+  const m = pool[(Math.random() * pool.length) | 0];
+  const model = _skelClone(m.scene), root = new THREE.Group(), holder = new THREE.Group();
+  const sc = m.scale * rand(0.97, 1.04); holder.scale.setScalar(sc); holder.position.y = m.footY * sc; holder.rotation.y = GLB.yaw;
+  holder.add(model); root.add(holder);
+  model.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; if (o.material) { o.material = o.material.clone(); if (o.material.metalness > 0.3) o.material.metalness = 0.1; o.material.roughness = Math.max(o.material.roughness, 0.6); } } });
+  const mixer = new THREE.AnimationMixer(model);
+  const act = c => { const a = mixer.clipAction(c); a.play(); a.enabled = true; a.setEffectiveWeight(0); return a; };
+  const aWalk = act(m.walk), aRun = m.run === m.walk ? aWalk : act(m.run), aIdle = m.idle ? act(m.idle) : null;
+  const dummy = () => new THREE.Object3D();
+  const h = { root, torso: dummy(), armL: dummy(), armR: dummy(), elbowL: dummy(), elbowR: dummy(), legL: dummy(), legR: dummy(), kneeL: dummy(), kneeR: dummy(), handL: dummy(), handR: dummy(), face: dummy(), lodFar: false, shadowMesh: null, rigged: true, glb: true, vk: gender === 'female' ? 'fg' : 'mg', mixer, aWalk, aRun, aIdle, cur: null, setLod() {} };
+  GLB.used[gender]++;
+  return h;
+}
+function upgradePedsToGLB() {
+  for (const p of peds) {
+    if (p.cop || p.gang || p.shop || p.dj || p.stationGuard || (p.h && p.h.glb)) continue;
+    const gender = p.h && p.h.vk && p.h.vk[0] === 'f' ? 'female' : 'male';
+    if (!GLB[gender].length || GLB.used[gender] >= GLB.cap) continue;
+    const g = makeGLBHuman(gender); if (!g) continue;
+    scene.remove(p.root); if (p.phone) { p.phone.visible = false; p.phone = null; }
+    g.root.position.copy(p.root.position); g.root.rotation.copy(p.root.rotation); g.root.visible = p.root.visible;
+    p.h = g; p.root = g.root; scene.add(g.root);
+  }
+}
+function updateGLBPeds(dt) {
+  for (const p of peds) {
+    const h = p.h; if (!h || !h.glb || !p.vis) continue;
+    const dist = Math.hypot(p.x - pl.x, p.z - pl.z);
+    h._acc = (h._acc || 0) + dt; if (dist > 45 && (h._skip = ((h._skip || 0) + 1) % 3)) continue;
+    const st = p.state; let want = 'idle';
+    if (st === 'flee' || st === 'fight') want = p.moving === false ? 'idle' : 'run';
+    else if (st === 'walk' || st === 'return' || st === 'date' || st === 'taxiwalk') want = (st === 'date' && !p.moving) ? 'idle' : 'walk';
+    if (st === 'down' || st === 'dead' || st === 'getup') want = 'idle';
+    const fade = Math.min(1, h._acc * 8);
+    const tgt = { walk: want === 'walk' ? 1 : 0, run: want === 'run' ? 1 : 0, idle: want === 'idle' ? 1 : 0 };
+    if (!h.aIdle) { tgt.walk = tgt.walk || 0; }
+    const wI = h.aIdle ? lerp(h.aIdle.getEffectiveWeight(), tgt.idle, fade) : 0;
+    const wW = lerp(h.aWalk.getEffectiveWeight(), h.aIdle ? tgt.walk : Math.max(tgt.walk, tgt.idle * 0.0001), fade);
+    h.aWalk.setEffectiveWeight(h.aRun === h.aWalk ? Math.max(wW, h.aIdle ? 0 : 1) : wW);
+    if (h.aRun !== h.aWalk) h.aRun.setEffectiveWeight(lerp(h.aRun.getEffectiveWeight(), tgt.run, fade));
+    if (h.aIdle) h.aIdle.setEffectiveWeight(wI);
+    const moving = want !== 'idle';
+    if (!h.aIdle) h.aWalk.paused = !moving; else h.aWalk.paused = false;
+    h.mixer.update(h._acc); h._acc = 0;
+  }
+}
+
 function spawnPed(spec) {
   const h = createHuman(spec || randomSpec());
   h.root.scale.setScalar(rand(0.95, 1.05));
@@ -2423,7 +2502,7 @@ function createHuman(S) {
   const face = new THREE.Mesh(faceGeo, getFaceMat(!!S.female, S.brow !== undefined ? S.brow : 0, S.faceStyle || 0)); face.renderOrder = 2; spine.add(face);
   const handL = new THREE.Group(); handL.position.set(0, -0.26, 0); elbowL.add(handL);
   const handR = new THREE.Group(); handR.position.set(0, -0.26, 0); elbowR.add(handR);
-  const h = { root, torso: spine, armL, armR, elbowL, elbowR, handL, handR, legL, legR, kneeL, kneeR, face, detailMesh: attMesh, lodFar: false, shadowMesh: null, rigged: true };
+  const h = { root, torso: spine, armL, armR, elbowL, elbowR, handL, handR, legL, legR, kneeL, kneeR, face, detailMesh: attMesh, lodFar: false, shadowMesh: null, rigged: true, vk };
   h.setLod = far => {
     if (far === h.lodFar) return;
     h.lodFar = far;
@@ -4875,6 +4954,7 @@ function simulate(dt) {
   const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
   const h = dt / steps;
   for (let i = 0; i < steps; i++) { shipPre(); updatePlayer(h); shipPost(h); updateVehicles(h); updatePeds(h); }
+  updateGLBPeds(dt);
   animatePlayer(dt);
   // двигатель игрока
   const v = pl.inVeh;
@@ -4902,7 +4982,7 @@ function applyQuality(mode) {
   const shadowSize = mode === 'ultra' ? 2048 : mode === 'high' ? 1536 : mode === 'balanced' ? 1024 : 512;
   renderer.shadowMap.enabled = mode !== 'performance';
   renderer.shadowMap.type = mode === 'performance' ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
-  renderer.toneMappingExposure = mode === 'ultra' ? 1.1 : mode === 'performance' ? 1.02 : 1.06;
+  renderer.toneMappingExposure = mode === 'ultra' ? 1.24 : mode === 'performance' ? 1.16 : 1.2;
   if (sun.shadow.mapSize.x !== shadowSize || sun.shadow.mapSize.y !== shadowSize) {
     sun.shadow.mapSize.set(shadowSize, shadowSize);
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
@@ -4925,6 +5005,7 @@ function setTrafficCount(target) {
 let shadowFlip = 0;
 setRes(PR_MAX);
 applyQuality($('quality').value || 'high');
+glbInit();
 function frame(now) {
   requestAnimationFrame(frame);
   // Защита от случайного повторного включения тумана любым игровым эффектом.
