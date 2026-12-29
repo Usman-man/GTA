@@ -207,7 +207,26 @@ const hyp = Math.hypot;
 
 // ============================================================ рендерер и сцена
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+} catch (e) {
+  const err = document.getElementById('err');
+  err.style.display = 'block';
+  err.textContent = 'WebGL недоступен. Включите аппаратное ускорение в браузере или обновите драйвер видеокарты.\n' + (e && e.message ? e.message : e);
+  throw e;
+}
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  const err = document.getElementById('err');
+  err.style.display = 'block';
+  err.textContent = 'Графический контекст потерян. Не закрывайте страницу — браузер попробует восстановить WebGL.';
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  const err = document.getElementById('err');
+  err.style.display = 'none';
+  err.textContent = '';
+});
 renderer.setPixelRatio(1.0);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setSize(innerWidth, innerHeight);
@@ -224,7 +243,7 @@ scene.add(camera);
 scene.fog = null; // чистая видимость: город и порт не затягиваются туманом
 let camFov = 70;
 addEventListener('resize', () => {
-  renderer.setSize(innerWidth, innerHeight);
+  setRes(renderer.getPixelRatio(), true);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
 });
 
@@ -1790,12 +1809,18 @@ function updatePeds(frameDt) {
   for (const p of peds) {
     let dt = frameDt;
     const dxp = p.x - pl.x, dzp = p.z - pl.z, dist = Math.hypot(dxp, dzp);
-    p.vis = dist < 125; p.root.visible = p.vis; if (p.h.setLod) p.h.setLod(p.h.lodFar ? dist > 30 : dist > 38);
+    p.vis = dist < (qualityMode === 'performance' ? 95 : qualityMode === 'balanced' ? 115 : 125);
+    p.root.visible = p.vis;
+    if (p.h.setLod) {
+      const lodNear = qualityMode === 'performance' ? 24 : qualityMode === 'balanced' ? 31 : qualityMode === 'high' ? 38 : 46;
+      p.h.setLod(p.h.lodFar ? dist > lodNear : dist > lodNear + 8);
+    }
     // LOD снижает частоту ИИ удалённой толпы; накопленное время шага компенсируется.
     const passive = !p.cop && !p.shop && !p.gang && (p.state === 'walk' || p.state === 'wait' || p.state === 'idle' || p.state === 'return' || p.state === 'clubidle' || p.state === 'taxiwait');
     if (passive && dist > 66) {
       // За пределами камеры толпа не должна потреблять полноценный 60-Hz AI.
-      const interval = dist > 190 ? 10 : dist > 145 ? 7 : dist > 108 ? 4 : dist > 84 ? 3 : 2;
+      const intervalBase = qualityMode === 'performance' ? 2 : 1;
+      const interval = (dist > 190 ? 10 : dist > 145 ? 7 : dist > 108 ? 4 : dist > 84 ? 3 : 2) + intervalBase - 1;
       p._lodFrame = (p._lodFrame || 0) + 1;
       if (p._lodFrame % interval) continue;
       dt = frameDt * interval;
@@ -2062,6 +2087,7 @@ function spawnShopkeeper(x, z, heading) {
   return p;
 }
 function crimeAlert(level, x, z) {
+  if (typeof M !== 'undefined' && M.phase >= 1 && M.phase <= 4) return;
   wanted = Math.min(5, Math.max(wanted, level)); wantedT = 0;
   policeIntel.x = x; policeIntel.z = z; policeIntel.age = 0;
   for (const c of cops) if (c.state !== 'dead' && hyp(c.x - x, c.z - z) < 90) c.hostile = true;
@@ -2107,11 +2133,21 @@ function gunnerStep(p, dt, dist) {
   // Патруль идёт к последнему замеченному месту, а не телепатически следует за игроком сквозь стены.
   const want = (p.cop || p.gang) ? 11 : 7;
   let vx = 0, vz = 0;
-  p.stT = (p.stT || 0) - dt; if (p.stT <= 0) { p.stT = rand(1.8, 3.2); p.stDir = Math.random() < 0.5 ? -1 : 1; }
+  p.stT = (p.stT || 0) - dt;
+  if (p.stT <= 0) {
+    p.stT = rand(1.8, 3.2);
+    p.stDir = p.gang ? (Math.random() < 0.5 ? -1 : 1) : (p.stDir || (Math.random() < 0.5 ? -1 : 1));
+  }
   if ((p.cop || p.gang) && ml > want + 1.8) {
-    const run = ml > 28 ? 4.4 : 3.0; vx = mxu * run; vz = mzu * run;
+    const run = ml > 28 ? (p.cop ? 4.8 : 4.4) : (p.cop ? 3.5 : 3.1);
+    vx = mxu * run; vz = mzu * run;
+    if (p.gang && canSee && ml < 28) {
+      vx += -mzu * p.stDir * 0.55;
+      vz += mxu * p.stDir * 0.55;
+    }
   } else if ((p.cop || p.gang) && canSee && ml >= want - 3) {
-    vx = -mzu * p.stDir * 0.9; vz = mxu * p.stDir * 0.9;
+    if (ml < 7.5) { vx = -mxu * 2.6; vz = -mzu * 2.6; }
+    else { vx = -mzu * p.stDir * (p.cop ? 1.35 : 1.05); vz = mxu * p.stDir * (p.cop ? 1.35 : 1.05); }
   } else if (!(p.cop || p.gang) && !clear && hyp(p.x - p.homeX, p.z - p.homeZ) > 1) {
     const hx = p.homeX - p.x, hz = p.homeZ - p.z, hl = Math.hypot(hx, hz) || 1; vx = hx / hl * 2.0; vz = hz / hl * 2.0;
   }
@@ -2135,6 +2171,12 @@ function gunnerStep(p, dt, dist) {
   if (p.cop && !canSee && p.lastSeenT > 14) { p.hostile = false; p.state = 'return'; p.to = nearestNode(p.x, p.z); p.t = 12; }
 }
 function updateWanted(dt) {
+  if (typeof M !== 'undefined' && M.phase >= 1 && M.phase <= 4) {
+    if (wanted !== 0) wanted = 0;
+    wantedT = 0;
+    policeIntel.age = 999;
+    return;
+  }
   if (wanted > 0) {
     policeIntel.age += dt;
     const P = plTarget();
@@ -3072,6 +3114,10 @@ function clearDist(v, ang, len) {
 }
 function copControl(v, dt) {
   const c = v.cop, actual = plTarget();
+  if (typeof M !== 'undefined' && M.phase >= 1 && M.phase <= 4 && c.kind === 'cop') {
+    v.throttle = 0; v.steer = 0; v.hand = 1;
+    return;
+  }
   const sh = Math.sin(v.heading), ch = Math.cos(v.heading);
   const vf = v.vx * sh + v.vz * ch, sp = Math.hypot(v.vx, v.vz);
   const actualD = hyp(actual.x - v.x, actual.z - v.z);
@@ -3084,7 +3130,15 @@ function copControl(v, dt) {
   if (canSee) { c.lastX = actual.x; c.lastZ = actual.z; c.lastSeenT = 0; policeIntel.x = actual.x; policeIntel.z = actual.z; policeIntel.age = 0; }
   else c.lastSeenT = (c.lastSeenT || 0) + dt;
   if (!Number.isFinite(c.lastX) && policeIntel.age < 60) { c.lastX = policeIntel.x; c.lastZ = policeIntel.z; c.lastSeenT = policeIntel.age; }
-  const P = canSee || !Number.isFinite(c.lastX) ? actual : { x: c.lastX, z: c.lastZ };
+  let P = canSee || !Number.isFinite(c.lastX) ? actual : { x: c.lastX, z: c.lastZ };
+  if (canSee) {
+    const targetSpeed = pl.inVeh ? Math.hypot(pl.inVeh.vx, pl.inVeh.vz) : pl.speed;
+    const lead = clamp(targetSpeed / 12, 0.15, 1.25);
+    P = {
+      x: actual.x + (pl.inVeh ? pl.inVeh.vx : pl.vx) * lead,
+      z: actual.z + (pl.inVeh ? pl.inVeh.vz : pl.vz) * lead
+    };
+  }
   const dP = hyp(P.x - v.x, P.z - v.z);
   if (c.parked) { v.throttle = 0; v.steer = 0; v.hand = 1; return; }
   // прибытие
@@ -3201,6 +3255,13 @@ function spawnCopCar(kind) {
 function updateDispatch(dt) {
   for (let i = copCars.length - 1; i >= 0; i--) if (vehicles.indexOf(copCars[i]) < 0 || !copCars[i].cop) copCars.splice(i, 1);
   const P = plTarget();
+  if (typeof M !== 'undefined' && M.phase >= 1 && M.phase <= 4) {
+    wanted = 0; wantedT = 0; policeIntel.age = 999;
+    for (const v of copCars.slice()) if (v.cop && v.cop.kind !== 'gang') removeVehicle(v);
+    for (const c of cops) if (c.dispatched) c.hostile = false;
+    dispT = 4;
+    return;
+  }
   if (wanted > 0 && !pl.dead) {
     const driving = copCars.filter(v => !v.cop.parked && !v.dead).length;
     const want = [0, 1, 2, 3, 3, 4][wanted];
@@ -4434,7 +4495,7 @@ function stationSpawnPoint() {
   return null;
 }
 // ============================================================ Миссия 1: «Груз»
-const M = { phase: 0, enemies: [], van: null, w1: false, w2: false, pickup: null, t: 0, failT: 0, doneT: 0, lastEnemies: 0, clearNotified: false };
+const M = { phase: 0, enemies: [], van: null, w1: false, w2: false, pickup: null, t: 0, failT: 0, doneT: 0, lastEnemies: 0, clearNotified: false, convoyT: 0 };
 pl.money = 650; pl.invuln = 0;
 pl.stats = { gangDefeated: 0, taxiOrders: 0 };
 function addMoney(amount, reason = 'награда') {
@@ -4641,6 +4702,28 @@ function clearEnemies() {
   for (const p of M.enemies) removePedNow(p); M.enemies.length = 0;
   for (const v of gangCars.slice()) removeVehicle(v); gangCars.length = 0;
 }
+function spawnMissionConvoy() {
+  if (!M.van || M.van.dead) return;
+  M.convoyT = 0;
+  const van = M.van;
+  const sh = Math.sin(van.heading), ch = Math.cos(van.heading);
+  for (let i = 0; i < 2; i++) {
+    const distance = i === 0 ? 62 : 92;
+    const lane = i === 0 ? -3.2 : 3.2;
+    const x = van.x - sh * distance + ch * lane;
+    const z = van.z - ch * distance - sh * lane;
+    if (Math.abs(x) > 330 || Math.abs(z) > 330) continue;
+    const heading = Math.atan2(van.x - x, van.z - z);
+    const v = createVehicle(i === 0 ? 'sports' : 'sedan', i === 0 ? 0x641318 : 0x222b36, x, z, heading, 'gang', {});
+    v.ai = null;
+    v.hp = 180;
+    v.cop = { kind: 'gang', parked: false, node: null, D: null, gt: 0, t: 0, stuckT: 0, stuckN: 0, rev: 0, revSteer: i ? -1 : 1, lastX: van.x, lastZ: van.z, lastSeenT: 0 };
+    v.vx = Math.sin(heading) * 8;
+    v.vz = Math.cos(heading) * 8;
+    vehicles.push(v); scene.add(v.group); gangCars.push(v);
+  }
+  notify('Радио: машины конкурентов закрывают дорогу позади!', 3.8);
+}
 function startMission() {
   if (taxiJob.active) { notify('Сначала завершите смену такси клавишей Y.', 2.5); return false; }
   if (M.phase !== 0 || pl.inVeh || pl.dead || story.active) return false;
@@ -4650,6 +4733,9 @@ function startMission() {
 }
 function beginPhase1() {
   M.phase = 1; M.w1 = M.w2 = false; M.lastEnemies = 0; M.clearNotified = false; M.t = 0; clearEnemies();
+  wanted = 0; wantedT = 0; policeIntel.age = 999;
+  for (const c of cops) if (c.hostile) { c.hostile = false; c.state = c.dispatched ? 'return' : c.state; }
+  for (const v of copCars.slice()) if (v.cop && v.cop.kind !== 'gang') removeVehicle(v);
   const v = spawnMissionVan();
   // Фургон уже получил фирменные полосы и маркировку в spawnMissionVan().
   setObjective('Заберите отмеченный фургон с грузом', { x: v.x, z: v.z });
@@ -4696,12 +4782,31 @@ function updateMission(dt) {
   } else if (ph === 2 || ph === 3) {
     const vanPos = M.van; const dd = hyp(vanPos.x - MDEST.x, vanPos.z - MDEST.z);
     if (!M.w1 && (hyp(vanPos.x - M.pickup.x, vanPos.z - M.pickup.z) > 90 || M.t > 18)) {
-      M.w1 = true; M.phase = 3; spawnCopCar('gang'); spawnCopCar('gang');
-      notify('Радио: две машины конкурентов идут сзади! Берегите фургон.', 4.2);
+      M.w1 = true; M.phase = 3;
+      spawnMissionConvoy();
+      notify('Диспетчер: конкуренты перехватили канал связи. Не останавливайтесь у перекрёстков.', 4.2);
+    }
+    if (M.w1) {
+      M.convoyT = (M.convoyT || 0) - dt;
+      const movingCars = gangCars.some(v => !v.dead && v.cop && !v.cop.parked);
+      const activeEnemies = M.enemies.some(p => p.state !== 'dead' && p.hp > 0);
+      if (!movingCars && !activeEnemies && M.convoyT <= 0) {
+        M.convoyT = 7;
+        spawnMissionConvoy();
+      }
     }
     if (!M.w2 && dd < 75 && M.w1) {
       M.w2 = true; M.clearNotified = false;
-      for (let k = 0; k < 3; k++) { const p = spawnPed(gangSpec()); p.gang = true; p.hostile = true; p.state = 'fight'; p.x = MDEST.x + rand(-9, 9); p.z = MDEST.z + rand(-9, 9); p.y = groundY(p.x, p.z); p.homeX = p.x; p.homeZ = p.z; p.fireT = rand(0.8, 1.6); p.gun = gunInHand(p.h); p.root.visible = true; M.enemies.push(p); }
+      const ambush = [[-12, -9], [12, -9], [0, 11]];
+      for (const [ox, oz] of ambush) {
+        const p = spawnPed(gangSpec());
+        p.gang = true; p.hostile = true; p.state = 'fight'; p.hp = 110;
+        p.x = MDEST.x + ox; p.z = MDEST.z + oz; p.y = groundY(p.x, p.z);
+        p.homeX = p.x; p.homeZ = p.z;
+        p.heading = Math.atan2(vanPos.x - p.x, vanPos.z - p.z);
+        p.fireT = rand(0.8, 1.6); p.gun = gunInHand(p.h); p.root.visible = true;
+        M.enemies.push(p);
+      }
       notify('Радио: впереди засада у точки передачи. Сначала очистите площадку!', 4.2);
     }
     const left = enemiesLeft();
@@ -4888,17 +4993,21 @@ let lastRender = 0, perfT = 0, perfOk = 0, perfN = 0;
 const PR_MIN = 0.72;
 const PR_MAX = Math.max(PR_MIN, Math.min(window.devicePixelRatio || 1, 1.45));
 let refMs = 1e9, prevRaf = 0;
-function setRes(r) {
-  r = clamp(r, PR_MIN, PR_MAX); if (Math.abs(r - renderer.getPixelRatio()) < 0.01) return;
+function setRes(r, forceSize = false) {
+  const cap = typeof qualityPixelCap === 'number' ? qualityPixelCap : PR_MAX;
+  r = clamp(r, PR_MIN, cap);
+  if (!forceSize && Math.abs(r - renderer.getPixelRatio()) < 0.01) return;
   renderer.setPixelRatio(r); renderer.setSize(innerWidth, innerHeight);
   if (composer) { composer.setPixelRatio(r); composer.setSize(innerWidth, innerHeight); }
 }
 const QUALITY_SCALE = { performance: 0.82, balanced: 1.0, high: 1.18, ultra: 1.45 };
 let qualityMode = 'high';
+let qualityPixelCap = PR_MAX;
 function applyQuality(mode) {
   qualityMode = QUALITY_SCALE[mode] ? mode : 'high';
   mode = qualityMode;
   const scale = QUALITY_SCALE[mode];
+  qualityPixelCap = Math.min(PR_MAX, Math.max(PR_MIN, scale));
   const shadowSize = mode === 'ultra' ? 2048 : mode === 'high' ? 1536 : mode === 'balanced' ? 1024 : 512;
   renderer.shadowMap.enabled = mode !== 'performance';
   renderer.shadowMap.type = mode === 'performance' ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
