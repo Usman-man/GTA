@@ -177,7 +177,7 @@
     <label>Чувствительность мыши <input id="sens" type="range" min="20" max="200" value="100"></label>
     <label><input id="inv" type="checkbox"> инвертировать Y</label>
     <label>Громкость <input id="vol" type="range" min="0" max="100" value="60"></label>
-    <label>Графика <select id="quality"><option value="performance">Производительность</option><option value="balanced" selected>Сбалансированная</option><option value="high">Высокая</option><option value="ultra">Максимальная</option></select></label>
+    <label>Графика <select id="quality"><option value="performance">Производительность</option><option value="balanced">Сбалансированная</option><option value="high" selected>Высокая</option><option value="ultra">Максимальная</option></select></label>
     <label>Трафик <select id="traffic"><option value="6">Низкий</option><option value="14" selected>Средний</option><option value="22">Высокий</option><option value="30">Очень высокий</option></select></label>
     <label>Сложность <select id="difficulty"><option value="easy">Лёгкая</option><option value="normal" selected>Обычная</option><option value="hard">Сложная</option></select></label>
   </div>
@@ -186,9 +186,117 @@
 <div id="err"></div>
 <script type="module">
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 window.__loaded = true;
+
+const glbHumans = { male: null, female: null };
+const glbLoadReady = { male: false, female: false };
+const gltfLoader = new GLTFLoader();
+
+function cloneGLBHuman(female) {
+  const source = female ? glbHumans.female : glbHumans.male;
+  if (!source) return null;
+  const model = cloneSkeleton(source.scene);
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const height = Math.max(size.y, 0.01);
+  const scale = 1.78 / height;
+  const wrapper = new THREE.Group();
+  model.scale.setScalar(scale);
+  model.position.y -= box.min.y * scale;
+  wrapper.add(model);
+
+  model.traverse(object => {
+    if (object.isMesh) {
+      object.castShadow = qualityMode !== 'performance';
+      object.receiveShadow = qualityMode !== 'performance';
+      object.frustumCulled = true;
+      if (object.material) {
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) {
+          material.roughness = Math.min(material.roughness ?? 0.7, 0.72);
+          material.metalness = material.metalness ?? 0.08;
+          material.needsUpdate = true;
+        }
+      }
+    }
+  });
+
+  const find = name => {
+    let found = null;
+    model.traverse(object => { if (!found && object.name === name) found = object; });
+    return found;
+  };
+  const node = name => find(name) || new THREE.Bone();
+  const h = {
+    root: wrapper,
+    torso: node('Spine'),
+    armL: node('UpperArm_L'),
+    armR: node('UpperArm_R'),
+    elbowL: node('LowerArm_L'),
+    elbowR: node('LowerArm_R'),
+    handL: node('Hand_L'),
+    handR: node('Hand_R'),
+    legL: node('UpperLeg_L'),
+    legR: node('UpperLeg_R'),
+    kneeL: node('LowerLeg_L'),
+    kneeR: node('LowerLeg_R'),
+    face: find('Head'),
+    rigged: true,
+    glb: true,
+    lodFar: false
+  };
+  h.setLod = far => { h.lodFar = far; model.visible = true; };
+  h.mixer = new THREE.AnimationMixer(model);
+  h.actions = {};
+  h.currentAction = null;
+  for (const clip of source.animations || []) {
+    const action = h.mixer.clipAction(clip);
+    h.actions[clip.name] = action;
+  }
+  h.play = (name, fade = 0.18, loop = true) => {
+    const next = h.actions[name]; if (!next) return;
+    next.reset();
+    next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    next.clampWhenFinished = !loop;
+    if (h.currentAction && h.currentAction !== next) h.currentAction.crossFadeTo(next, fade, true);
+    next.play();
+    h.currentAction = next;
+  };
+  h.update = (state, speed, dt) => {
+    let name = 'Idle';
+    if (state === 'walk' || state === 'return') name = speed > 3.2 ? 'Run' : 'Walk';
+    else if (state === 'flee') name = 'Run';
+    else if (state === 'fight') name = speed > 2.5 ? 'Run' : 'Idle';
+    if (h.currentName !== name) {
+      h.play(name, 0.16);
+      h.currentName = name;
+    }
+    h.mixer.update(dt);
+  };
+  h.play('Idle', 0);
+  h.currentName = 'Idle';
+  return h;
+}
+
+function upgradeHumanVisual(h, female, preserveChildren = []) {
+  if (!h || !h.glb && (glbLoadReady[female ? 'female' : 'male'])) {
+    const newH = cloneGLBHuman(female);
+    if (!newH) return h;
+    if (h.handL) for (const child of h.handL.children.slice()) newH.handL.add(child);
+    if (h.handR) for (const child of h.handR.children.slice()) newH.handR.add(child);
+    for (const child of preserveChildren) if (child.parent) newH.root.add(child);
+    if (h.root.parent) h.root.parent.remove(h.root);
+    Object.assign(h, newH);
+    h.root.traverse(object => {
+      if (object.isSkinnedMesh) object.frustumCulled = false;
+    });
+  }
+  return h;
+}
 
 // ============================================================ утилиты
 const $ = id => document.getElementById(id);
@@ -252,6 +360,26 @@ try {
   const pmrem = new THREE.PMREMGenerator(renderer);
   envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 } catch (e) { console.warn('env map failed', e); }
+
+gltfLoader.load('./ped_m1.glb', gltf => {
+  glbHumans.male = gltf;
+  glbLoadReady.male = true;
+  if (typeof me !== 'undefined') upgradeHumanVisual(me, false, typeof heroShadow !== 'undefined' ? [heroShadow] : []);
+  if (typeof peds !== 'undefined') for (const p of peds) if (p.spec && !p.h.glb) {
+    upgradeHumanVisual(p.h, !!p.spec.female);
+    p.root = p.h.root;
+  }
+  console.info('Загружена высококачественная мужская модель персонажа');
+}, undefined, e => console.warn('Мужская GLB-модель недоступна:', e));
+gltfLoader.load('./ped_f1.glb', gltf => {
+  glbHumans.female = gltf;
+  glbLoadReady.female = true;
+  if (typeof peds !== 'undefined') for (const p of peds) if (p.spec && !p.h.glb) {
+    upgradeHumanVisual(p.h, !!p.spec.female);
+    p.root = p.h.root;
+  }
+  console.info('Загружена высококачественная женская модель персонажа');
+}, undefined, e => console.warn('Женская GLB-модель недоступна:', e));
 
 // ============================================================ текстуры из canvas
 function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
@@ -1678,7 +1806,8 @@ function updatePedShadowInstances() {
 const phoneBodyMat = new THREE.MeshStandardMaterial({ color: 0x11151c, metalness: 0.55, roughness: 0.34 });
 const phoneScreenMat = new THREE.MeshBasicMaterial({ color: 0x7ec9ff, toneMapped: false });
 function spawnPed(spec) {
-  const h = createHuman(spec || randomSpec());
+  const finalSpec = spec || randomSpec();
+  const h = createHuman(finalSpec);
   h.root.scale.setScalar(rand(0.95, 1.05));
   let phone = null;
   if (Math.random() < 0.22 && !(spec && spec.noPhone)) {
@@ -1695,7 +1824,7 @@ function spawnPed(spec) {
   h.root.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
   scene.add(h.root);
   const p = {
-    h, root: h.root, phone, idleAction: '', shadowIndex: -1, x: 0, y: 0, z: 0, heading: Math.random() * TAU, vx: 0, vz: 0, vy: 0, state: 'walk', t: 0, hp: 100,
+    h, root: h.root, spec: finalSpec, phone, idleAction: '', shadowIndex: -1, x: 0, y: 0, z: 0, heading: Math.random() * TAU, vx: 0, vz: 0, vy: 0, state: 'walk', t: 0, hp: 100,
     from: null, to: null, edge: null, prog: 0, lane: rand(-0.34, 0.34), speed: rand(1.25, 1.75), phase: rand(0, 6), animClock: rand(0, 20), threat: { x: 0, z: 0 },
     flinch: 0, vis: true, kind: 0, lie: 0, lieSign: 1, handsT: 0, prev: null, col: [0.7, 0.7, 0.7], air: false, animPose: new Float32Array([h.legL.rotation.x, h.legR.rotation.x, h.kneeL.rotation.x, h.kneeR.rotation.x, h.armL.rotation.x, h.armR.rotation.x, h.armL.rotation.z, h.armR.rotation.z, h.elbowL.rotation.x, h.elbowR.rotation.x, h.torso.rotation.x, h.torso.rotation.z, h.torso.position.y])
   };
@@ -1949,6 +2078,19 @@ function updatePeds(frameDt) {
     // --- визуализация / анимация
     const r = p.root, h = p.h;
     p.animClock = (p.animClock || 0) + dt;
+    if (h.glb) {
+      const speed = Math.hypot(p.vx || 0, p.vz || 0);
+      h.update(p.state, speed, dt);
+      r.position.set(p.x, p.visualY || p.y, p.z);
+      r.rotation.set(0, p.heading, 0);
+      if (p.club) {
+        const t = p.animClock * 2.1 + (p.dance || 0);
+        if (h.torso) h.torso.rotation.z = Math.sin(t * 0.7) * 0.055;
+        if (h.armL) h.armL.rotation.z = -0.48 + Math.sin(t) * 0.10;
+        if (h.armR) h.armR.rotation.z = 0.48 + Math.cos(t) * 0.10;
+      }
+      continue;
+    }
     const rootYaw0 = r.rotation.y;
     const pose = p.animPose;
     const targetY = p.y + 0.2 * p.lie;
@@ -2430,6 +2572,10 @@ function variantFor(S) {
   const b = S.build || 1; return b > 1.06 ? 'm1' : b < 0.97 ? 'm2' : 'm0';
 }
 function createHuman(S) {
+  if (glbLoadReady[S && S.female ? 'female' : 'male']) {
+    const h = cloneGLBHuman(!!(S && S.female));
+    if (h) return h;
+  }
   if (!BODY_OK) return createHumanLegacy(S);
   const vk = variantFor(S), V = BODY_VARIANTS[vk], lib = BODY_LIB[vk], P = lib.hi.P;
   const root = new THREE.Group();
@@ -3564,6 +3710,16 @@ function updatePlayer(dt) {
 }
 function animatePlayer(dt) {
   if (pl.dead || pl.inVeh) return;
+  if (me.glb) {
+    me.visualY = pl.ground ? damp(me.visualY === undefined ? pl.y : me.visualY, pl.y, 34, dt) : pl.y;
+    me.root.position.set(pl.x, me.visualY, pl.z);
+    me.root.rotation.set(0, pl.heading, 0);
+    const moving = pl.speed > 0.18 && pl.ground;
+    me.update(moving ? (pl.speed > 4.2 ? 'walk' : 'walk') : 'idle', pl.speed, dt);
+    if (me.currentName === 'walk' && pl.speed > 4.2) me.update('walk', 5, dt);
+    guns.forEach((g, i) => { g.visible = pl.armed > 0 && i === pl.w; });
+    return;
+  }
   const r = me.root;
   const knee0L = me.kneeL.rotation.x, knee0R = me.kneeR.rotation.x;
   // Сглаживаем только небольшую высоту шага/бордюра; прыжок остаётся физическим.
@@ -4249,6 +4405,19 @@ function buildClub(b) {
   const cm = new THREE.Mesh(mergeGeometries(cg), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15 })); cm.castShadow = true; cm.receiveShadow = true; scene.add(cm);
   // зеркальный шар и свет
   const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshStandardMaterial({ color: 0xdddddd, metalness: 1, roughness: 0.15, flatShading: true })); ball.position.set(cx, Y + H - 0.8, cz + 0.5); scene.add(ball); CLUB_FX.ball = ball;
+  const clubLight = new THREE.PointLight(0xff55dc, 38, 24, 1.7);
+  clubLight.position.set(cx, Y + H - 0.15, cz);
+  clubLight.castShadow = false;
+  scene.add(clubLight);
+  CLUB_FX.light = clubLight;
+  // Дополнительные кольца сцены дают клубу настоящую глубину и неоновые акценты.
+  for (const y of [Y + 3.9, Y + 2.9]) {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(6.8 - (y - Y) * 0.18, 0.045, 8, 64),
+      new THREE.MeshBasicMaterial({ color: y > Y + 3 ? 0x35e8ff : 0xff3fd8, transparent: true, opacity: 0.62, toneMapped: false })
+    );
+    ring.rotation.x = Math.PI / 2; ring.position.set(cx, y, cz); scene.add(ring);
+  }
   CLUBS.push({ cx, cz, x0: X0, x1: X1, z0: Z0, z1: Z1 });
   // посетители: 6 девушек, 4 парня, диджей
   const dressC = [0xd8307a, 0x2a6fd8, 0x8a2ad8, 0xe8c030, 0x1fb88a, 0xd84a2a, 0xeeeeee, 0x111118];
@@ -4283,6 +4452,10 @@ function buildClub(b) {
 for (const b of blocks) if (b.i === CLUB_BLOCK[0] && b.j === CLUB_BLOCK[1]) buildClub(b);
 function updateClub(dt) {
   CLUB_FX.t += dt; const t = CLUB_FX.t;
+  if (CLUB_FX.light) {
+    CLUB_FX.light.intensity = 34 + 14 * (0.5 + 0.5 * Math.sin(t * 3.2));
+    CLUB_FX.light.color.setHSL((0.82 + t * 0.028) % 1, 0.95, 0.64);
+  }
   if (CLUB_FX.floorMesh && CLUB_FX.floor.length) {
     const c = CLUB_FX._color || (CLUB_FX._color = new THREE.Color());
     for (const f of CLUB_FX.floor) {
